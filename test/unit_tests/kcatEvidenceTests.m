@@ -191,6 +191,19 @@ function testFlagTunedKcats_tc0764(testCase)
     verifyEqual(testCase, flags.nMeasured, [6; 2; 6])
     flags = flagTunedKcats(model, tuned, 'foldAbove', 5, 'measurements', m, 'modelAdapter', adapter);
     verifyEqual(testCase, flags.flagged, [true; true; false])
+    % Exactly foldAbove times the reference is not flagged.
+    model.ec.kcat(r(1)) = 1000;
+    flags = flagTunedKcats(model, tuned, 'measurements', m, 'modelAdapter', adapter);
+    verifyEqual(testCase, flags.fold(1), 10, 'AbsTol', 1e-9)
+    verifyFalse(testCase, any(flags.flagged))
+    model.ec.kcat(r(1)) = 5000;
+    % The sources option leaves a source file out of the reference.
+    flags = flagTunedKcats(model, tuned, 'sources', {}, 'measurements', m, 'modelAdapter', adapter);
+    verifyTrue(testCase, all(isnan(flags.maxSource)))
+    % Without a measurement table, the sources give the reference.
+    flags = flagTunedKcats(model, tuned, 'modelAdapter', adapter);
+    verifyTrue(testCase, all(isnan(flags.maxMeasured)))
+    verifyEqual(testCase, flags.reference(~isnan(flags.reference)), flags.maxSource(~isnan(flags.maxSource)))
     % Without any evidence, nothing is flagged.
     model.ec.kcat(r(3)) = 9;
     none = struct('rxns', {model.ec.rxns(r(3))});

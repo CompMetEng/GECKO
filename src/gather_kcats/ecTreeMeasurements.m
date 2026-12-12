@@ -18,12 +18,15 @@ function [summary, measurements] = ecTreeMeasurements(model, varargin)
 % To judge how representative the selected BRENDA kcat is, the summary also
 % gives the EC code it was found under, the substrates of the reaction in the
 % model, and the measurements of the measurement table with the same EC
-% number and substrate name (compared without case): their number, organisms,
-% median and maximum, and whether the selected kcat equals the median or the
-% maximum. The selected BRENDA kcat is an aggregate over such measurements.
-% The substrate names of the measurement table and of the BRENDA source file
-% are compared as text, so a synonym is not matched and gives no supporting
-% measurements.
+% number and one of the same substrates (names compared without case): their
+% number, organisms, median and maximum, and whether the selected kcat equals
+% the median or the maximum. The measurements come from all organisms, while
+% a selected BRENDA kcat is the value of the model organism, and it is divided
+% by the stoichiometric coefficient of its substrate, so the selected kcat
+% need not equal any of them. A BRENDA row with several substrates or EC
+% codes (separated by ';') is matched on each of them. The substrate names of
+% the measurement table and of the BRENDA source file are compared as text, so
+% a synonym is not matched and gives no supporting measurements.
 %
 % Without a reaction selection, the summary covers all model.ec reactions,
 % which gives a model-wide report; an empty rxns selects no reaction. The
@@ -66,8 +69,8 @@ function [summary, measurements] = ecTreeMeasurements(model, varargin)
 %     one row per selected reaction, with the variables ecRxn, ec (the EC
 %     number used), depth (the deepest EC level with measurements), estimate
 %     (the EC-tree kcat), brenda (the selected BRENDA kcat), brendaSubstrate,
-%     rxnSubstrates (the substrates of the reaction in the model, separated by
-%     '; '), brendaEc (the EC code of the selected BRENDA row), brendaSupportN
+%     rxnSubstrates (the substrates of the reaction in the model without the
+%     protein metabolites, separated by '; '), brendaEc (the EC code of the selected BRENDA row), brendaSupportN
 %     (number of measurements with that EC and substrate),
 %     brendaSupportOrganisms (their organisms, separated by '; '),
 %     brendaSupportMedian, brendaSupportMax (their kcats), brendaAggregate
@@ -261,12 +264,16 @@ end
 measured = strcat(m.ec(:), '|', lower(strtrim(m.substrate(:))));
 [keys, ~, g] = unique(measured);
 groups = accumarray(g, (1:numel(g))', [], @(x) {x});
-wanted = strcat(ec(:), '|', lower(strtrim(substrate(:))));
-[found, at] = ismember(wanted, keys);
-found = found & ~isnan(brenda(:)) & ~cellfun(@isempty, substrate(:));
 hasOrganism = isfield(m, 'organism');
-for i = reshape(find(found), 1, [])
-    idx = groups{at(i)};
+for i = reshape(find(~isnan(brenda(:)) & ~cellfun(@isempty, substrate(:))), 1, [])
+    subs = strtrim(strsplit(lower(substrate{i}), ';'));
+    ecs = strtrim(strsplit(ec{i}, ';'));
+    [s, e] = meshgrid(subs, ecs);
+    [found, at] = ismember(strcat(e(:), '|', s(:)), keys);
+    if ~any(found)
+        continue
+    end
+    idx = sort(unique(vertcat(groups{at(found)})));
     support{i} = idx;
     v = m.kcat(idx);
     n(i) = numel(v);
@@ -290,7 +297,8 @@ end
 text = repmat({''}, numel(names), 1);
 [found, at] = ismember(names, model.rxns);
 for i = reshape(find(found), 1, [])
-    text{i} = strjoin(model.metNames(model.S(:, at(i)) < 0)', '; ');
+    substrates = model.S(:, at(i)) < 0 & ~startsWith(model.mets, 'prot_');
+    text{i} = strjoin(model.metNames(substrates)', '; ');
 end
 end
 

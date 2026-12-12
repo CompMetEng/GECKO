@@ -254,6 +254,22 @@ function testSelectedBrendaProvenance_tc0763(testCase)
     verifyEqual(testCase, summary.brendaAggregate, {'median'})
     original = find(strcmp(model.rxns, model.ec.rxns{1}), 1);
     verifyEqual(testCase, summary.rxnSubstrates{1}, strjoin(model.metNames(model.S(:, original) < 0)', '; '))
+    % Protein metabolites are not substrates of the reaction.
+    model.mets{end+1} = 'prot_TEST';
+    model.metNames{end+1} = 'prot_TEST';
+    model.S(end+1, :) = 0;
+    model.S(end, original) = -1;
+    withProtein = ecTreeMeasurements(model, 'rxns', 1, 'measurements', m, 'modelAdapter', adapter);
+    verifyEqual(testCase, withProtein.rxnSubstrates{1}, summary.rxnSubstrates{1})
+    % Several substrates and EC codes: each of them is matched.
+    brenda.substrates = {{'unknown; Glucose'}};
+    brenda.eccodes = {{['1.9.9.9;' ec]}};
+    saveKcatSource(model, brenda, 'brenda', 'modelAdapter', adapter);
+    several = ecTreeMeasurements(model, 'rxns', 1, 'measurements', m, 'modelAdapter', adapter);
+    verifyEqual(testCase, several.brendaSupportN, 3)
+    brenda.substrates = {{'GLUCOSE'}};
+    brenda.eccodes = {{ec}};
+    saveKcatSource(model, brenda, 'brenda', 'modelAdapter', adapter);
     % Level 4 holds the four measurements of the EC; the three of the substrate are flagged.
     level4 = measurements(measurements.level == 4, :);
     verifyEqual(testCase, level4.supportsSelected, [true; true; false; true])

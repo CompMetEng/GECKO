@@ -7,42 +7,52 @@ function flags = flagTunedKcats(model, tunedKcats, varargin)
 % number (see ecTreeMeasurements). The measurements of the full EC number
 % are used when there are at least minMeasurements of them, and otherwise
 % those of its 3-digit class. The larger of the two references is the
-% reference kcat. A tuned kcat that is at least foldAbove times the
+% reference kcat. A tuned kcat that is more than foldAbove times the
 % reference kcat is flagged: no source and no measurement of the enzyme's
 % EC number supports a value that high, which makes the reaction a candidate
 % for a closer look, for example of its EC number, substrate or enzyme
-% assignment. Tuned kcats below the reference are not flagged.
+% assignment. A kcat that sensitivityTuning raised once, by the default
+% fold change of 10, from the highest known kcat is exactly foldAbove times
+% the reference and is not flagged; a second step is. Without a BRENDA
+% measurement table, the reference is the highest source kcat. A source file
+% that holds the tuned kcat itself raises the reference to it; leave such a
+% file out with sources.
 %
 % Parameters
 % ----------
 % model : struct
-%     the ecModel that sensitivityTuning returned.
+%     the ecModel that sensitivityTuning returned; its current kcats are the
+%     tuned kcats.
 % tunedKcats : struct
 %     the tuned kcats that sensitivityTuning returned.
 %
 % Name-Value Arguments
 % --------------------
 % foldAbove : double
-%     flag a tuned kcat that is at least this many times the reference kcat
+%     flag a tuned kcat that is more than this many times the reference kcat
 %     (default 10).
 % minMeasurements : double
 %     the least number of measurements of the full EC number that are used
 %     as the reference; fewer fall back to the 3-digit class (default 5).
+% sources : cell
+%     names of the source files in data/kcats that give the source reference
+%     (default: all files, see kcatEvidence).
 % measurements : struct
-%     BRENDA measurement table (default: loadBrendaMeasurements).
+%     BRENDA measurement table (default: loadBrendaMeasurements; without the
+%     file, only the sources give the reference).
 % modelAdapter : ModelAdapter
 %     a loaded model adapter (default: the current default model adapter).
 %
 % Returns
 % -------
 % flags : table
-%     one row per tuned reaction, with the variables ecRxn, kcat (tuned),
+%     one row per model.ec row of the tuned reactions, with the variables ecRxn, kcat (tuned),
 %     prior (the kcat before tuning), maxSource (the highest kcat of any
 %     source file, NaN without one), maxMeasured (the highest BRENDA
 %     measurement used), measuredLevel (4 for the full EC number, 3 for its
 %     class, 0 without measurements), nMeasured (their number), reference
 %     (the larger of maxSource and maxMeasured, NaN without evidence), fold
-%     (kcat divided by reference) and flagged (fold >= foldAbove). The rows
+%     (kcat divided by reference) and flagged (fold > foldAbove). The rows
 %     are sorted by decreasing fold; reactions without evidence come last.
 %
 % Examples
@@ -55,10 +65,11 @@ function flags = flagTunedKcats(model, tunedKcats, varargin)
 % --------
 % sensitivityTuning, kcatEvidence, ecTreeMeasurements
 
-checkOptions(varargin, {'foldAbove','minMeasurements','measurements','modelAdapter'}, 'flagTunedKcats');
+checkOptions(varargin, {'foldAbove','minMeasurements','sources','measurements','modelAdapter'}, 'flagTunedKcats');
 p = parseRAVENargs(varargin, { ...
     'foldAbove',       10; ...
     'minMeasurements', 5; ...
+    'sources',         []; ...
     'measurements',    []; ...
     'modelAdapter',    []});
 modelAdapter = p.modelAdapter;
@@ -72,7 +83,11 @@ if ~(isnumeric(p.foldAbove) && isscalar(p.foldAbove) && p.foldAbove > 0)
     error('flagTunedKcats:foldAbove', 'foldAbove must be a positive number.')
 end
 
-[evidence, summary, rows] = kcatEvidence(model, 'tunedKcats', tunedKcats, 'modelAdapter', modelAdapter);
+evidenceArgs = {'tunedKcats', tunedKcats, 'modelAdapter', modelAdapter};
+if ~isempty(p.sources) || iscell(p.sources)
+    evidenceArgs = [evidenceArgs, {'sources', p.sources}];
+end
+[evidence, summary, rows] = kcatEvidence(model, evidenceArgs{:});
 nRows = numel(rows);
 maxSource = nan(nRows, 1);
 if ~isempty(evidence)
@@ -80,7 +95,19 @@ if ~isempty(evidence)
     maxSource = accumarray(at(inRows), evidence.kcat(inRows), [nRows 1], @max, NaN);
 end
 
-dist = ecTreeMeasurements(model, 'rxns', rows, 'measurements', p.measurements, 'modelAdapter', modelAdapter);
+m = p.measurements;
+if isempty(m) && ~isempty(rows)
+    try
+        m = loadBrendaMeasurements('modelAdapter', modelAdapter);
+    catch err
+        if ~strcmp(err.identifier, 'loadBrendaMeasurements:missing')
+            rethrow(err)
+        end
+        printOrange('No BRENDA measurement table; the tuned kcats are compared with the source kcats only.\n');
+        m = struct('ec', {cell(0, 1)}, 'kcat', zeros(0, 1), 'log10kcat', zeros(0, 1));
+    end
+end
+dist = ecTreeMeasurements(model, 'rxns', rows, 'measurements', m, 'modelAdapter', modelAdapter);
 useFull = dist.n4 >= p.minMeasurements;
 useClass = ~useFull & dist.n3 > 0;
 maxMeasured = nan(nRows, 1);
@@ -96,7 +123,7 @@ nMeasured(useClass) = dist.n3(useClass);
 reference = max([maxSource, maxMeasured], [], 2, 'omitnan');
 reference(isnan(maxSource) & isnan(maxMeasured)) = NaN;
 fold = summary.kcat ./ reference;
-flagged = fold >= p.foldAbove;
+flagged = fold > p.foldAbove * (1 + 1e-9);
 flags = table(summary.ecRxn, summary.kcat, summary.prior, maxSource, maxMeasured, measuredLevel, ...
     nMeasured, reference, fold, flagged, 'VariableNames', {'ecRxn', 'kcat', 'prior', 'maxSource', ...
     'maxMeasured', 'measuredLevel', 'nMeasured', 'reference', 'fold', 'flagged'});

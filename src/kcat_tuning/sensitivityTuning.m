@@ -38,11 +38,13 @@ function [model, tunedKcats] = sensitivityTuning(model, varargin)
 % flag : logical
 %     compare each tuned kcat with the kcats of all sources and the BRENDA
 %     measurements of its EC number, and report the tuned kcats that lie far
-%     above them (see flagTunedKcats; default true). A missing source file or
-%     measurement table skips the check with a warning.
+%     above them (see flagTunedKcats; default true). The sources are all files in
+%     data/kcats. A missing measurement table leaves the sources as the only
+%     reference.
 % flagFold : double
-%     a tuned kcat is flagged when it is at least this many times the highest
-%     known kcat of the reaction (default 10).
+%     a tuned kcat is flagged when it is more than this many times the highest
+%     known kcat of the reaction (default 10). One tuning step by the default
+%     foldChange from the highest known kcat is not flagged.
 %
 % Returns
 % -------
@@ -261,7 +263,7 @@ flagged = flags(flags.flagged, :);
 if isempty(flagged)
     return
 end
-printOrange(sprintf(['%d of %d tuned kcats are at least %g times the highest kcat of any source or of the ' ...
+printOrange(sprintf(['%d of %d tuned kcats are more than %g times the highest kcat of any source or of the ' ...
     'BRENDA measurements of their EC number, and need a closer look:\n'], height(flagged), height(flags), foldAbove));
 for i = 1:min(height(flagged), 10)
     printOrange(['  ' escapeFormat(flagged.ecRxn{i}) sprintf(': tuned %.3g, highest known %.3g (%.3g-fold)\n', ...
