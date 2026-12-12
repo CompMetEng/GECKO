@@ -233,6 +233,43 @@ function testEcTreeMeasurementsTiesAndAlignment_tc0762(testCase)
     end
 end
 
+function testSelectedBrendaProvenance_tc0763(testCase)
+    [model, adapter] = buildProject();
+    ec = model.ec.eccodes{1};
+    parts = strsplit(ec, '.');
+    other = [strjoin(parts(1:3), '.') '.999'];
+    m = struct('ec', {[repmat({ec}, 4, 1); {other}]}, 'kcat', [1; 10; 100; 1000; 5], 'release', 'x');
+    m.log10kcat = log10(m.kcat);
+    m.substrate = {'Glucose'; 'glucose '; 'ATP'; 'Glucose'; 'Glucose'};
+    m.organism = {'o1'; 'o2'; 'o1'; 'o3'; 'o9'};
+    brenda = struct('rxns', {model.ec.rxns(1)}, 'kcats', 10, 'origin', 1, 'wildcardLvl', 0, ...
+        'substrates', {{'GLUCOSE'}}, 'eccodes', {{ec}});
+    saveKcatSource(model, brenda, 'brenda', 'modelAdapter', adapter);
+    [summary, measurements] = ecTreeMeasurements(model, 'rxns', 1, 'measurements', m, 'modelAdapter', adapter);
+    verifyEqual(testCase, summary.brendaSubstrate, {'GLUCOSE'})
+    verifyEqual(testCase, summary.brendaEc, {ec})
+    verifyEqual(testCase, summary.brendaSupportN, 3)
+    verifyEqual(testCase, summary.brendaSupportOrganisms, {'o1; o2; o3'})
+    verifyEqual(testCase, [summary.brendaSupportMedian, summary.brendaSupportMax], [10 1000])
+    verifyEqual(testCase, summary.brendaAggregate, {'median'})
+    original = find(strcmp(model.rxns, model.ec.rxns{1}), 1);
+    verifyEqual(testCase, summary.rxnSubstrates{1}, strjoin(model.metNames(model.S(:, original) < 0)', '; '))
+    % Level 4 holds the four measurements of the EC; the three of the substrate are flagged.
+    level4 = measurements(measurements.level == 4, :);
+    verifyEqual(testCase, level4.supportsSelected, [true; true; false; true])
+    verifyFalse(testCase, any(measurements.supportsSelected(measurements.ec == string(other))))
+    % A table without substrate or organism columns has no supporting measurements.
+    plain = rmfield(m, {'substrate', 'organism'});
+    summary = ecTreeMeasurements(model, 'rxns', 1, 'measurements', plain, 'modelAdapter', adapter);
+    verifyEqual(testCase, summary.brendaSupportN, 0)
+    verifyTrue(testCase, isnan(summary.brendaSupportMedian) && isempty(summary.brendaAggregate{1}))
+    % A substrate that no measurement has.
+    brenda.substrates = {{'unknown'}};
+    saveKcatSource(model, brenda, 'brenda', 'modelAdapter', adapter);
+    summary = ecTreeMeasurements(model, 'rxns', 1, 'measurements', m, 'modelAdapter', adapter);
+    verifyEqual(testCase, summary.brendaSupportN, 0)
+end
+
 function testPlotKcatDistribution_tc0761(testCase)
     [model, adapter] = buildProject();
     m = measurementsFor(model);

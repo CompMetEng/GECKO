@@ -15,6 +15,16 @@ function [summary, measurements] = ecTreeMeasurements(model, varargin)
 % or a project without the brenda source file, has no selected BRENDA kcat
 % and its brenda variables are NaN.
 %
+% To judge how representative the selected BRENDA kcat is, the summary also
+% gives the EC code it was found under, the substrates of the reaction in the
+% model, and the measurements of the measurement table with the same EC
+% number and substrate name (compared without case): their number, organisms,
+% median and maximum, and whether the selected kcat equals the median or the
+% maximum. The selected BRENDA kcat is an aggregate over such measurements.
+% The substrate names of the measurement table and of the BRENDA source file
+% are compared as text, so a synonym is not matched and gives no supporting
+% measurements.
+%
 % Without a reaction selection, the summary covers all model.ec reactions,
 % which gives a model-wide report; an empty rxns selects no reaction. The
 % rows follow the order of model.ec.rxns, and a reaction named more than once
@@ -55,15 +65,22 @@ function [summary, measurements] = ecTreeMeasurements(model, varargin)
 % summary : table
 %     one row per selected reaction, with the variables ecRxn, ec (the EC
 %     number used), depth (the deepest EC level with measurements), estimate
-%     (the EC-tree kcat), brenda (the selected BRENDA kcat), brendaSubstrate, and
-%     for each level L in 4, 3 and 2: nL (number of measurements), minL,
+%     (the EC-tree kcat), brenda (the selected BRENDA kcat), brendaSubstrate,
+%     rxnSubstrates (the substrates of the reaction in the model, separated by
+%     '; '), brendaEc (the EC code of the selected BRENDA row), brendaSupportN
+%     (number of measurements with that EC and substrate),
+%     brendaSupportOrganisms (their organisms, separated by '; '),
+%     brendaSupportMedian, brendaSupportMax (their kcats), brendaAggregate
+%     ('median', 'max', 'median and max' or '' for which of these the selected
+%     BRENDA kcat equals) and, for each level L in 4, 3 and 2: nL (number of measurements), minL,
 %     q25L, medianL, q75L, maxL (kcats in 1/s) and brendaPercentileL (the
 %     percentage of the level's measurements below the selected BRENDA kcat,
 %     with ties counted half).
 % measurements : table
 %     one row per measurement and level, with the variables ecRxn, level,
-%     ec, kcat, log10kcat and, when the measurement table has them,
-%     substrate, organism and uniprot.
+%     ec, kcat, log10kcat, supportsSelected (true for a measurement counted in
+%     brendaSupportN) and, when the measurement table has them, substrate,
+%     organism and uniprot.
 %
 % Examples
 % --------
@@ -121,11 +138,16 @@ eccodes(cellfun(@(e) ~ischar(e) && ~isstring(e), eccodes)) = {''};
 estimate = 10 .^ values;
 estimate(depth == 0) = NaN;
 
-[brenda, brendaSubstrate] = selectedBrenda(model, rows, p.brendaSource, modelAdapter);
+[brenda, brendaSubstrate, brendaEc] = selectedBrenda(model, rows, p.brendaSource, modelAdapter);
+[support, supportN, supportOrganisms, supportMedian, supportMax, aggregate] = ...
+    supportingMeasurements(m, brenda, brendaSubstrate, brendaEc);
 
 levels = [4 3 2];
 summary = table(reshape(model.ec.rxns(rows), [], 1), ecUsed(:), depth, estimate, brenda, ...
-    brendaSubstrate, 'VariableNames', {'ecRxn', 'ec', 'depth', 'estimate', 'brenda', 'brendaSubstrate'});
+    brendaSubstrate, reactionSubstrates(model, model.ec.rxns(rows)), brendaEc, supportN, supportOrganisms, ...
+    supportMedian, supportMax, aggregate, 'VariableNames', {'ecRxn', 'ec', 'depth', 'estimate', 'brenda', ...
+    'brendaSubstrate', 'rxnSubstrates', 'brendaEc', 'brendaSupportN', 'brendaSupportOrganisms', ...
+    'brendaSupportMedian', 'brendaSupportMax', 'brendaAggregate'});
 needTable = nargout > 1;
 members = cell(nRows, numel(levels));
 for l = 1:numel(levels)
@@ -168,8 +190,14 @@ if needTable
     longIdx = vertcat(members{:});
     longRxn = repelem(repmat(model.ec.rxns(rows), numel(levels), 1), reshape(counts, [], 1));
     longLevel = repelem(repelem(levels(:), nRows), reshape(counts, [], 1));
-    measurements = table(longRxn, longLevel, m.ec(longIdx), m.kcat(longIdx), m.log10kcat(longIdx), ...
-        'VariableNames', {'ecRxn', 'level', 'ec', 'kcat', 'log10kcat'});
+    supports = false(numel(longIdx), 1);
+    rowOfLong = repelem(repmat((1:nRows)', numel(levels), 1), reshape(counts, [], 1));
+    for i = find(supportN(:)' > 0)
+        at = rowOfLong == i;
+        supports(at) = ismember(longIdx(at), support{i});
+    end
+    measurements = table(longRxn, longLevel, m.ec(longIdx), m.kcat(longIdx), m.log10kcat(longIdx), supports, ...
+        'VariableNames', {'ecRxn', 'level', 'ec', 'kcat', 'log10kcat', 'supportsSelected'});
     for f = {'substrate', 'organism', 'uniprot'}
         if isfield(m, f{1})
             measurements.(f{1}) = m.(f{1})(longIdx);
@@ -181,12 +209,13 @@ if ~isempty(p.saveAs)
 end
 end
 
-function [brenda, substrate] = selectedBrenda(model, rows, sourceName, modelAdapter)
+function [brenda, substrate, ec] = selectedBrenda(model, rows, sourceName, modelAdapter)
 % The highest origin 1 kcat without EC wildcards of the BRENDA source file
 % for each of the rows.
 n = numel(rows);
 brenda = nan(n, 1);
 substrate = repmat({''}, n, 1);
+ec = repmat({''}, n, 1);
 try
     kcatList = loadKcatSource(model, char(sourceName), 'modelAdapter', modelAdapter);
 catch err
@@ -202,13 +231,66 @@ end
 use = inRows & kcatList.origin == 1 & kcatList.wildcardLvl == 0 & kcatList.kcats > 0;
 idx = find(use);
 hasSubstrate = isfield(kcatList, 'substrates');
+hasEc = isfield(kcatList, 'eccodes');
 for j = reshape(idx, 1, [])
     if isnan(brenda(at(j))) || kcatList.kcats(j) > brenda(at(j))
         brenda(at(j)) = kcatList.kcats(j);
+        if hasEc
+            ec{at(j)} = kcatList.eccodes{j};
+        end
         if hasSubstrate
             substrate{at(j)} = kcatList.substrates{j};
         end
     end
+end
+end
+
+function [support, n, organisms, med, mx, aggregate] = supportingMeasurements(m, brenda, substrate, ec)
+% The measurements with the EC number and substrate of the selected BRENDA
+% kcat of each row, and their summary.
+nRows = numel(brenda);
+support = cell(nRows, 1);
+n = zeros(nRows, 1);
+organisms = repmat({''}, nRows, 1);
+med = nan(nRows, 1);
+mx = nan(nRows, 1);
+aggregate = repmat({''}, nRows, 1);
+if ~isfield(m, 'substrate') || isempty(m.ec)
+    return
+end
+measured = strcat(m.ec(:), '|', lower(strtrim(m.substrate(:))));
+[keys, ~, g] = unique(measured);
+groups = accumarray(g, (1:numel(g))', [], @(x) {x});
+wanted = strcat(ec(:), '|', lower(strtrim(substrate(:))));
+[found, at] = ismember(wanted, keys);
+found = found & ~isnan(brenda(:)) & ~cellfun(@isempty, substrate(:));
+hasOrganism = isfield(m, 'organism');
+for i = reshape(find(found), 1, [])
+    idx = groups{at(i)};
+    support{i} = idx;
+    v = m.kcat(idx);
+    n(i) = numel(v);
+    med(i) = median(v);
+    mx(i) = max(v);
+    isMedian = abs(brenda(i) - med(i)) <= 1e-6 * abs(med(i));
+    isMax = abs(brenda(i) - mx(i)) <= 1e-6 * abs(mx(i));
+    aggregate{i} = strjoin([repmat({'median'}, 1, isMedian), repmat({'max'}, 1, isMax)], ' and ');
+    if hasOrganism
+        organisms{i} = strjoin(unique(m.organism(idx))', '; ');
+    end
+end
+end
+
+function text = reactionSubstrates(model, ecRxns)
+% The substrates of the model reactions of the model.ec reactions.
+names = ecRxns(:);
+if model.ec.geckoLight
+    names = extractAfter(names, 4);
+end
+text = repmat({''}, numel(names), 1);
+[found, at] = ismember(names, model.rxns);
+for i = reshape(find(found), 1, [])
+    text{i} = strjoin(model.metNames(model.S(:, at(i)) < 0)', '; ');
 end
 end
 

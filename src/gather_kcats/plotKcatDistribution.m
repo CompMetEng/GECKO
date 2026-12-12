@@ -7,6 +7,9 @@ function fig = plotKcatDistribution(model, rxn, varargin)
 % is log10 kcat. Vertical lines mark the selected BRENDA kcat, the EC-tree
 % estimate, the current kcat of the model and, for a tuned reaction, the kcat
 % before tuning. Values of other source files can be added with sources.
+% The measurements with the EC number and substrate of the selected BRENDA kcat
+% are highlighted, and the title gives their organisms and the substrates of
+% the reaction.
 % A marker that has no value for the reaction is left out.
 %
 % Parameters
@@ -119,12 +122,17 @@ try
         hold(ax, 'on')
         sel = measurements.level == levels(i);
         ecLabel = summary.ec{1};
-        if levels(i) < 4
-            parts = strsplit(ecLabel, '.');
-            ecLabel = [strjoin(parts(1:min(levels(i), numel(parts))), '.') '.-'];
+        parts = strsplit(ecLabel, '.');
+        if levels(i) < 4 && levels(i) <= numel(parts)
+            ecLabel = [strjoin(parts(1:levels(i)), '.') '.-'];
         end
         histogram(ax, measurements.log10kcat(sel), edges, 'FaceColor', [0.7 0.7 0.7], 'EdgeColor', 'w', ...
             'DisplayName', 'BRENDA measurements');
+        supporting = sel & measurements.supportsSelected;
+        if any(supporting)
+            histogram(ax, measurements.log10kcat(supporting), edges, 'FaceColor', [0.93 0.69 0.13], 'EdgeColor', 'w', ...
+                'DisplayName', 'same EC and substrate as selected BRENDA');
+        end
         for j = 1:numel(markers)
             xline(ax, log10(markers(j).value), markers(j).style, 'Color', markers(j).color, 'LineWidth', 1.8, ...
                 'DisplayName', sprintf('%s (%.3g)', markers(j).name, markers(j).value));
@@ -143,7 +151,16 @@ try
         hold(ax, 'off')
     end
     xlabel(tl, 'log_{10} kcat (1/s)')
-    title(tl, strrep(char(summary.ecRxn), '_', '\_'))
+    if isnan(summary.brenda)
+        info = 'no selected BRENDA kcat';
+    else
+        info = sprintf('selected BRENDA: EC %s, substrate %s', summary.brendaEc{1}, summary.brendaSubstrate{1});
+        if summary.brendaSupportN > 0
+            info = sprintf('%s; %d measurements (%s); reaction substrates: %s', info, summary.brendaSupportN, ...
+                summary.brendaSupportOrganisms{1}, summary.rxnSubstrates{1});
+        end
+    end
+    title(tl, {strrep(char(summary.ecRxn), '_', '\_'), strrep(info, '_', '\_')}, 'FontSize', 9)
     if ~isempty(p.saveAs)
         exportgraphics(fig, char(p.saveAs), 'Resolution', 200);
     end
