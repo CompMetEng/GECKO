@@ -59,7 +59,9 @@ for d = [2 3 4]
     if d == 4
         key = ec;
     else
-        key = cellfun(@(e) parentEC(e, d), ec, 'UniformOutput', false);
+        [uniqueEc, ~, j] = unique(ec);
+        cut = cellfun(@(e) parentEC(e, d), uniqueEc, 'UniformOutput', false);
+        key = cut(j);
     end
     [keys, ~, g] = unique(key);
     lv{d} = struct('keys', {keys}, 'median', accumarray(g, v, [], @median), ...
