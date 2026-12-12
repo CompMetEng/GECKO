@@ -35,6 +35,14 @@ function [model, tunedKcats] = sensitivityTuning(model, varargin)
 %     add tunedKcats.evidence, the kcats that every source file of the
 %     project gives for the tuned reactions next to the tuned kcat (see
 %     kcatEvidence; default false).
+% flag : logical
+%     compare each tuned kcat with the kcats of all sources and the BRENDA
+%     measurements of its EC number, and report the tuned kcats that lie far
+%     above them (see flagTunedKcats; default true). A missing source file or
+%     measurement table skips the check with a warning.
+% flagFold : double
+%     a tuned kcat is flagged when it is at least this many times the highest
+%     known kcat of the reaction (default 10).
 %
 % Returns
 % -------
@@ -57,6 +65,9 @@ function [model, tunedKcats] = sensitivityTuning(model, varargin)
 %   tuning.
 % - evidence : only with the option evidence; the summary table of
 %   kcatEvidence for the tuned reactions.
+% - flags : with the option flag, the table of flagTunedKcats: the tuned
+%   kcat, the highest kcat of any source and of the BRENDA measurements of
+%   the EC number, and whether the tuned kcat is flagged.
 %
 % model.ec.source of a tuned kcat keeps its origin and detail and gains the
 % tuning status, e.g. 'brenda (wc=0, origin=1) | tuned=sensitivity
@@ -76,7 +87,9 @@ p = parseRAVENargs(varargin, { ...
     'foldChange',        10; ...
     'protToIgnore',      {}; ...
     'verbose',           true; ...
-    'evidence',          false});
+    'evidence',          false; ...
+    'flag',              true; ...
+    'flagFold',          10});
 desiredGrowthRate = p.desiredGrowthRate;
 modelAdapter      = p.modelAdapter;
 foldChange        = p.foldChange;
@@ -232,6 +245,31 @@ if p.evidence
         printOrange(sprintf('The evidence of the tuned kcats could not be read: %s\n', err.message));
     end
 end
+if p.flag
+    try
+        tunedKcats.flags = flagTunedKcats(model, tunedKcats, 'foldAbove', p.flagFold, 'modelAdapter', modelAdapter);
+        reportFlags(tunedKcats.flags, p.flagFold);
+    catch err
+        printOrange(['The tuned kcats were not compared with the known kcats: ' escapeFormat(err.message) '\n']);
+    end
+end
+end
+
+function reportFlags(flags, foldAbove)
+% Print the tuned kcats that are far above every known kcat.
+flagged = flags(flags.flagged, :);
+if isempty(flagged)
+    return
+end
+printOrange(sprintf(['%d of %d tuned kcats are at least %g times the highest kcat of any source or of the ' ...
+    'BRENDA measurements of their EC number, and need a closer look:\n'], height(flagged), height(flags), foldAbove));
+for i = 1:min(height(flagged), 10)
+    printOrange(['  ' escapeFormat(flagged.ecRxn{i}) sprintf(': tuned %.3g, highest known %.3g (%.3g-fold)\n', ...
+        flagged.kcat(i), flagged.reference(i), flagged.fold(i))]);
+end
+if height(flagged) > 10
+    printOrange(sprintf('  and %d more; see tunedKcats.flags.\n', height(flagged) - 10));
+end
 end
 
 function m = markTuned(m,rows)
@@ -253,4 +291,9 @@ for i = find(rows(:))'
     end
     m.ec.source{i} = formatKcatSource(origin,info.detail,tuned,prior);
 end
+end
+
+function text = escapeFormat(text)
+% Escape a text for printOrange, which formats its input.
+text = strrep(strrep(text, '\', '\\'), '%', '%%');
 end
