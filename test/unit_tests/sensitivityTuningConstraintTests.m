@@ -1,0 +1,165 @@
+%run this test case with the command
+%results = runtests('sensitivityTuningConstraintTests.m')
+
+function tests = sensitivityTuningConstraintTests
+    tests = functiontests(localfunctions);
+end
+
+function testZeroFluxIsTunedAround_tc0765(testCase)
+    % R4 is a route without enzyme that bypasses the enzyme-limited R3. With R4
+    % at zero, growth is limited by the kcat of R3, which the tuning raises.
+    % The returned model has the bounds of the input model.
+    for light = [false true]
+        [ecModel, adapter] = tuningModel(light);
+        free = solveLP(ecModel);
+        constrained = ecModel;
+        constrained.ub(strcmp(ecModel.rxns, 'R4')) = 0;
+        target = 50 * solveLP(constrained).f;
+        verifyLessThan(testCase, solveLP(constrained).f, target)
+        [~, noTuning] = sensitivityTuning(ecModel, 'desiredGrowthRate', target, 'modelAdapter', adapter, 'verbose', false, 'flag', false);
+        verifyEmpty(testCase, noTuning.rxns)
+        verifyGreaterThan(testCase, free.f, target)
+        [out, tuned] = sensitivityTuning(ecModel, 'desiredGrowthRate', target, 'zeroFlux', {'R4'}, ...
+            'modelAdapter', adapter, 'verbose', false, 'flag', false);
+        verifyEqual(testCase, tuned.rxns, {'R3'})
+        verifyEqual(testCase, tuned.newKcat, 5, 'AbsTol', 1e-12)
+        verifyTrue(testCase, tuned.reached)
+        verifyGreaterThanOrEqual(testCase, tuned.growth, target)
+        verifyEqual(testCase, tuned.constraints.rxns, {'R4'})
+        verifyEqual(testCase, [tuned.constraints.lb tuned.constraints.ub], [0 0])
+        verifyEqual(testCase, out.lb, ecModel.lb)
+        verifyEqual(testCase, out.ub, ecModel.ub)
+        outConstrained = out;
+        outConstrained.ub(strcmp(out.rxns, 'R4')) = 0;
+        verifyGreaterThanOrEqual(testCase, solveLP(outConstrained).f, target * (1 - 1e-9))
+        % The output model equals the one that applyKcatConstraints gives.
+        expected = ecModel;
+        expected.ec.kcat = out.ec.kcat;
+        expected = applyKcatConstraints(expected);
+        verifyEqual(testCase, full(out.S), full(expected.S), 'AbsTol', 1e-12)
+    end
+end
+
+function testMaxFluxLimitsAFlux_tc0766(testCase)
+    [ecModel, adapter] = tuningModel(false);
+    target = 50 * solveLP(setBounds(ecModel, 'R4', 0, 0)).f;
+    [~, tuned] = sensitivityTuning(ecModel, 'desiredGrowthRate', target, 'maxFlux', struct('rxns', {{'R4'}}, 'ub', 0), ...
+        'modelAdapter', adapter, 'verbose', false, 'flag', false);
+    verifyEqual(testCase, tuned.rxns, {'R3'})
+    verifyEqual(testCase, tuned.constraints.ub, 0)
+    % A cap below the target growth is a constraint on growth that tuning reaches.
+    [~, capped] = sensitivityTuning(ecModel, 'desiredGrowthRate', 100, 'maxFlux', struct('rxns', {{'R5'}}, 'ub', 20), ...
+        'modelAdapter', adapter, 'verbose', false, 'flag', false);
+    verifyFalse(testCase, capped.reached)
+    verifyEqual(testCase, capped.growth, 20, 'AbsTol', 1e-6)
+    verifyEqual(testCase, capped.constraints.ub, 20)
+    % A reaction that the ecModel splits cannot be limited from above.
+    verifyError(testCase, @() sensitivityTuning(ecModel, 'desiredGrowthRate', 1, 'maxFlux', struct('rxns', {{'R2'}}, 'ub', 1), ...
+        'modelAdapter', adapter, 'verbose', false), 'sensitivityTuning:maxFluxSplitReaction')
+    verifyError(testCase, @() sensitivityTuning(ecModel, 'desiredGrowthRate', 1, 'maxFlux', struct('rxns', {{'R4'}}), ...
+        'modelAdapter', adapter, 'verbose', false), 'sensitivityTuning:maxFlux')
+    verifyError(testCase, @() sensitivityTuning(ecModel, 'desiredGrowthRate', 1, 'zeroFlux', {'nope'}, ...
+        'modelAdapter', adapter, 'verbose', false), 'sensitivityTuning:missingReaction')
+end
+
+function testZeroFluxOfSplitReactionBindsAllPieces_tc0767(testCase)
+    [ecModel, adapter] = tuningModel(false);
+    ecModel.lb(startsWith(ecModel.rxns, 'R2')) = 0;
+    ecModel.ub(startsWith(ecModel.rxns, 'R2')) = 1000;
+    [~, tuned] = sensitivityTuning(ecModel, 'desiredGrowthRate', 1, 'zeroFlux', {'R2'}, ...
+        'modelAdapter', adapter, 'verbose', false, 'flag', false);
+    verifyEqual(testCase, sort(tuned.constraints.rxns), sort(ecModel.rxns(startsWith(ecModel.rxns, 'R2'))))
+    verifyEqual(testCase, tuned.constraints.ub, zeros(numel(tuned.constraints.rxns), 1))
+end
+
+function testConditionOfTheFluxData_tc0768(testCase)
+    % Condition 1 limits the uptake of the carbon source to 100 and the
+    % export S2 to the measured 60, and has a growth rate of 50. The zero flux
+    % reactions of the data (R4) are bound to zero. The tuning needs the
+    % growth rate of the condition as its target.
+    for light = [false true]
+        [ecModel, adapter] = tuningModel(light);
+        data = experimentData(50, 60);
+        [out, tuned] = sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, ...
+            'modelAdapter', adapter, 'verbose', false, 'flag', false);
+        verifyEqual(testCase, tuned.rxns, {'R3'})
+        verifyTrue(testCase, tuned.reached)
+        verifyGreaterThanOrEqual(testCase, tuned.growth, 50)
+        verifyEqual(testCase, sort(tuned.constraints.rxns), {'R4'; 'S1'; 'S2'})
+        verifyEqual(testCase, tuned.constraints.lb(strcmp(tuned.constraints.rxns, 'S1')), -100)
+        verifyEqual(testCase, tuned.constraints.ub(strcmp(tuned.constraints.rxns, 'S2')), 60)
+        verifyEqual(testCase, out.lb, ecModel.lb)
+        verifyEqual(testCase, out.ub, ecModel.ub)
+        % The bound tolerance raises the upper bound of the measured flux.
+        [~, loose] = sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, 'boundTolerance', 0.1, ...
+            'modelAdapter', adapter, 'verbose', false, 'flag', false);
+        verifyEqual(testCase, loose.constraints.ub(strcmp(loose.constraints.rxns, 'S2')), 66, 'AbsTol', 1e-12)
+        % An explicit zeroFlux replaces the one of the data; {} leaves it out.
+        [~, none] = sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, 'zeroFlux', {}, ...
+            'modelAdapter', adapter, 'verbose', false, 'flag', false);
+        verifyEmpty(testCase, none.rxns)
+        verifyFalse(testCase, ismember('R4', none.constraints.rxns))
+        % A growth rate above the measured export cannot be reached.
+        [~, unreachable] = sensitivityTuning(ecModel, 'condition', 1, 'experimentData', experimentData(80, 60), ...
+            'modelAdapter', adapter, 'verbose', false, 'flag', false);
+        verifyFalse(testCase, unreachable.reached)
+        verifyEqual(testCase, unreachable.growth, 60, 'AbsTol', 1e-6)
+        % desiredGrowthRate takes precedence over the growth rate of the condition.
+        [~, explicit] = sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, 'desiredGrowthRate', 30, ...
+            'modelAdapter', adapter, 'verbose', false, 'flag', false);
+        verifyTrue(testCase, explicit.reached)
+    end
+end
+
+function testConditionErrors_tc0769(testCase)
+    [ecModel, adapter] = tuningModel(false);
+    data = experimentData(50, 60);
+    call = @(varargin) sensitivityTuning(ecModel, 'experimentData', data, 'modelAdapter', adapter, 'verbose', false, varargin{:});
+    verifyError(testCase, @() call('condition', 2), 'sensitivityTuning:condition')
+    verifyError(testCase, @() call('condition', 0), 'sensitivityTuning:condition')
+    data.fluxData.weight = 0;
+    verifyError(testCase, @() sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, 'modelAdapter', adapter, 'verbose', false), 'sensitivityTuning:condition')
+    data = experimentData(50, 60);
+    data.fluxData = [];
+    verifyError(testCase, @() sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, 'modelAdapter', adapter, 'verbose', false), 'sensitivityTuning:noData')
+end
+
+function data = experimentData(grRate, exportFlux)
+% One condition whose carbon source is the metabolite e1 (exchange S1) with
+% an uptake of 100, and a measured export of e2 (exchange S2).
+data.fluxData = struct('conds', {{'e1'}}, 'Ptot', NaN, 'grRate', grRate, ...
+    'exchFluxes', [-100 exportFlux], 'exchMets', {{'e1', 'e2'}}, 'exchRxnIDs', {{'S1', 'S2'}}, 'weight', 1);
+data.maxGrowth = [];
+data.zeroFlux = {'R4'};
+end
+
+function m = setBounds(m, id, lb, ub)
+idx = strcmp(m.rxns, id);
+m.lb(idx) = lb;
+m.ub(idx) = ub;
+end
+
+function [ecModel, adapter] = tuningModel(light)
+% R3 is an enzyme-limited route, R4 a route without enzyme that bypasses it
+% (R2 is closed), and R5 the growth reaction.
+adapter = getAdapter();
+adapter.params.bioRxn = 'R5';
+model = loadConventionalGEM('modelAdapter', adapter);
+model = setBounds(model, 'R2', 0, 0);
+ecModel = makeEcModel(model, light, adapter);
+ecModel = getECfromGEM(ecModel);
+kcats = struct('R3', 0.05, 'R5', 200);
+for id = fieldnames(kcats)'
+    j = endsWith(ecModel.ec.rxns, id{1});
+    ecModel.ec.kcat(j) = kcats.(id{1});
+    ecModel.ec.source(j) = {'manual'};
+end
+ecModel = applyKcatConstraints(ecModel);
+ecModel = setProtPoolSize(ecModel, [], [], [], adapter);
+ecModel.c = double(strcmp(ecModel.rxns, 'R5'));
+end
+
+function adapter = getAdapter()
+geckoPath = findGECKOroot;
+adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));
+end
