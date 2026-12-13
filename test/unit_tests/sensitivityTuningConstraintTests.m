@@ -124,6 +124,18 @@ function testConditionErrors_tc0769(testCase)
     verifyError(testCase, @() sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, 'modelAdapter', adapter, 'verbose', false), 'sensitivityTuning:noData')
 end
 
+function testPositionalArguments_tc0770(testCase)
+    % The positional order is desiredGrowthRate, modelAdapter, foldChange, protToIgnore, verbose.
+    [ecModel, adapter] = tuningModel(false);
+    target = 50 * solveLP(setBounds(ecModel, 'R4', 0, 0)).f;
+    ecModel = setBounds(ecModel, 'R4', 0, 0);
+    [~, byName] = sensitivityTuning(ecModel, 'desiredGrowthRate', target, 'modelAdapter', adapter, 'foldChange', 10, 'protToIgnore', {}, 'verbose', false, 'flag', false);
+    [~, byPosition] = sensitivityTuning(ecModel, target, adapter, 10, {}, false, false, false);
+    verifyEqual(testCase, byPosition.rxns, byName.rxns)
+    verifyEqual(testCase, byPosition.newKcat, byName.newKcat)
+    verifyNotEmpty(testCase, byPosition.rxns)
+end
+
 function data = experimentData(grRate, exportFlux)
 % One condition whose carbon source is the metabolite e1 (exchange S1) with
 % an uptake of 100, and a measured export of e2 (exchange S2).
