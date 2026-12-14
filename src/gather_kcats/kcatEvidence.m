@@ -39,9 +39,16 @@ function [evidence, summary, rows] = kcatEvidence(model, varargin)
 %     source file of the same name, so it follows measurements and
 %     [kcat_sources.ec_tree] k of the model adapter (default 5) and is not
 %     outdated.
+% ecTreeDistribution : logical
+%     add the variables ectree_n, ectree_q25, ectree_q75 and
+%     brenda_percentile to summary (default false): the number, lower
+%     quartile and upper quartile of the BRENDA measurements of the
+%     reaction's EC number, and the percentage of them below the selected BRENDA
+%     kcat (see ecTreeMeasurements, which gives the measurements and the
+%     2-digit and 3-digit class levels).
 % measurements : struct
-%     BRENDA measurement table for the EC-tree estimate (default:
-%     loadBrendaMeasurements).
+%     BRENDA measurement table for the EC-tree estimate and distribution
+%     (default: loadBrendaMeasurements).
 % saveAs : char
 %     path of a tab-separated file to write summary to (default: none).
 % modelAdapter : ModelAdapter
@@ -61,7 +68,8 @@ function [evidence, summary, rows] = kcatEvidence(model, varargin)
 %     untuned), origin (the origin in model.ec.source), enzymes, eccodes and
 %     one variable src_<source> per source, in alphabetical order of the
 %     source names, with the median of the kcats of that
-%     source for the reaction (NaN without one). A conventional reaction name
+%     source for the reaction (NaN without one), and the ectree_ variables
+%     with ecTreeDistribution. A conventional reaction name
 %     in rxns or tunedKcats selects every isozyme row of the reaction, as
 %     tunedKcats names the reactions of a light ecModel by their conventional
 %     name.
@@ -79,13 +87,14 @@ function [evidence, summary, rows] = kcatEvidence(model, varargin)
 % --------
 % loadKcatSource, kcatsFromECTree, kcatsForReactions, sensitivityTuning
 
-checkOptions(varargin, {'rxns','enzymes','tunedKcats','sources','compute','measurements','saveAs','modelAdapter'}, 'kcatEvidence');
+checkOptions(varargin, {'rxns','enzymes','tunedKcats','sources','compute','ecTreeDistribution','measurements','saveAs','modelAdapter'}, 'kcatEvidence');
 p = parseRAVENargs(varargin, { ...
     'rxns',         []; ...
     'enzymes',      []; ...
     'tunedKcats',   []; ...
     'sources',      []; ...
     'compute',      {}; ...
+    'ecTreeDistribution', false; ...
     'measurements', []; ...
     'saveAs',       ''; ...
     'modelAdapter', []});
@@ -109,6 +118,11 @@ given = cellfun(@char, varargin(1:2:end), 'UniformOutput', false);
 rows = selectRows(model, p.rxns, p.enzymes, p.tunedKcats, ismember({'rxns','enzymes','tunedKcats'}, given));
 nRows = numel(rows);
 
+if (p.ecTreeDistribution || ismember('ec_tree', compute)) && nRows > 0
+    if isempty(p.measurements)
+        p.measurements = loadBrendaMeasurements('modelAdapter', modelAdapter);
+    end
+end
 kcatDir = fullfile(modelAdapter.params.path, 'data', 'kcats');
 sources = p.sources;
 explicit = ~(isnumeric(sources) && isempty(sources));
@@ -199,6 +213,14 @@ for s = reshape(bySource, 1, [])
         values = accumarray(at, kcat(isSource), [nRows 1], @median, NaN);
     end
     summary.(matlab.lang.makeValidName(['src_' sources{s}])) = values;
+end
+
+if p.ecTreeDistribution
+    dist = ecTreeMeasurements(model, 'rxns', rows, 'measurements', p.measurements, 'modelAdapter', modelAdapter);
+    summary.ectree_n = dist.n4;
+    summary.ectree_q25 = dist.q254;
+    summary.ectree_q75 = dist.q754;
+    summary.brenda_percentile = dist.brendaPercentile4;
 end
 
 if ~isempty(p.saveAs)

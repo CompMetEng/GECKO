@@ -38,6 +38,7 @@ function [minFlux, maxFlux] = ecFVA(ecModel, model, varargin)
 % --------
 % mapRxnsToConv, plotEcFVA
 
+warnOnGlpk('ecFVA');
 p = parseRAVENargs(varargin, { ...
     'runParallel', true});
 runParallel = p.runParallel;
