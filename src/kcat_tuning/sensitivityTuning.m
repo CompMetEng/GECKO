@@ -32,10 +32,9 @@ function [model, tunedKcats] = sensitivityTuning(model, varargin)
 %     identifiers of reactions whose flux is bound to zero in both
 %     directions while tuning, e.g. {'r_1761'} for no ethanol production. A
 %     reaction that the ecModel has split into _REV or _EXP_ reactions is bound
-%     in all of them. With condition, the default is the reactions of
-%     zeroFlux.tsv (experimentData.zeroFlux) except the carbon source of the
-%     condition; {} leaves them out (default []).
-% maxFlux : struct
+%     in all of them. [] applies no zero-flux bounds, also with condition. To
+%     use the reactions of zeroFlux.tsv, pass experimentData.zeroFlux (default
+%     []).% maxFlux : struct
 %     upper bounds of fluxes while tuning, with the fields rxns (cell) and ub
 %     (vector of the same length, in mmol/gDW/h). The flux of a reaction in the
 %     model is at most its ub. A reaction that the ecModel has split into _REV
@@ -124,6 +123,7 @@ function [model, tunedKcats] = sensitivityTuning(model, varargin)
 %     [model, tunedKcats] = sensitivityTuning(model, 'foldChange', 10);
 %     [model, tunedKcats] = sensitivityTuning(model, desiredGrowthRate, modelAdapter, foldChange, protToIgnore, verbose);
 
+warnOnGlpk('sensitivityTuning');
 p = parseRAVENargs(varargin, { ...
     'desiredGrowthRate', []; ...
     'modelAdapter',      []; ...
@@ -345,9 +345,6 @@ if ~isempty(p.condition)
         experimentData = loadEvotuneData('modelAdapter', modelAdapter);
     end
     [m, carbonRxn, growth] = applyCondition(m, experimentData.fluxData, p.condition, modelAdapter, p.boundTolerance);
-    if isnumeric(zeroFlux) && isempty(zeroFlux)
-        zeroFlux = setdiff(experimentData.zeroFlux(:), {carbonRxn}, 'stable');
-    end
 end
 if iscell(zeroFlux) && ~isempty(zeroFlux)
     idx = findReactions(m, zeroFlux, 'sensitivityTuning:missingReaction');

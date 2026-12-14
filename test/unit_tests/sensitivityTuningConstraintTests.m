@@ -75,13 +75,13 @@ end
 function testConditionOfTheFluxData_tc0768(testCase)
     % Condition 1 limits the uptake of the carbon source to 100 and the
     % export S2 to the measured 60, and has a growth rate of 50. The zero flux
-    % reactions of the data (R4) are bound to zero. The tuning needs the
-    % growth rate of the condition as its target.
+    % reactions of the data (R4) are bound to zero only when zeroFlux names
+    % them. The tuning needs the growth rate of the condition as its target.
     for light = [false true]
         [ecModel, adapter] = tuningModel(light);
         data = experimentData(50, 60);
         [out, tuned] = sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, ...
-            'modelAdapter', adapter, 'verbose', false, 'flag', false);
+            'zeroFlux', data.zeroFlux, 'modelAdapter', adapter, 'verbose', false, 'flag', false);
         verifyEqual(testCase, tuned.rxns, {'R3'})
         verifyTrue(testCase, tuned.reached)
         verifyGreaterThanOrEqual(testCase, tuned.growth, 50)
@@ -94,8 +94,8 @@ function testConditionOfTheFluxData_tc0768(testCase)
         [~, loose] = sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, 'boundTolerance', 0.1, ...
             'modelAdapter', adapter, 'verbose', false, 'flag', false);
         verifyEqual(testCase, loose.constraints.ub(strcmp(loose.constraints.rxns, 'S2')), 66, 'AbsTol', 1e-12)
-        % An explicit zeroFlux replaces the one of the data; {} leaves it out.
-        [~, none] = sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, 'zeroFlux', {}, ...
+        % Without zeroFlux the zero flux reactions of the data are not bound.
+        [~, none] = sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, ...
             'modelAdapter', adapter, 'verbose', false, 'flag', false);
         verifyEmpty(testCase, none.rxns)
         verifyFalse(testCase, ismember('R4', none.constraints.rxns))
@@ -109,6 +109,21 @@ function testConditionOfTheFluxData_tc0768(testCase)
             'modelAdapter', adapter, 'verbose', false, 'flag', false);
         verifyTrue(testCase, explicit.reached)
     end
+end
+
+function testGlpkSolverWarns_tc0771(testCase)
+    global RAVENSOLVER
+    previous = RAVENSOLVER;
+    cleanup = onCleanup(@() assignSolver(previous));
+    RAVENSOLVER = 'glpk';
+    verifyWarning(testCase, @() warnOnGlpk('sensitivityTuning'), 'GECKO:glpkSolver')
+    RAVENSOLVER = 'gurobi';
+    verifyWarningFree(testCase, @() warnOnGlpk('sensitivityTuning'))
+end
+
+function assignSolver(value)
+    global RAVENSOLVER
+    RAVENSOLVER = value;
 end
 
 function testConditionErrors_tc0769(testCase)
