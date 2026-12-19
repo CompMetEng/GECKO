@@ -165,6 +165,54 @@ function writeSharedJob(project)
     fclose(fid);
 end
 
+
+function testFlagTunedKcats_tc0764(testCase)
+    [model, adapter] = buildProject();
+    ecs = model.ec.eccodes;
+    [~, first] = unique(ecs, 'stable');
+    verifyGreaterThanOrEqual(testCase, numel(first), 3)
+    r = first(1:3);
+    % Measurements: 6 for the first EC (highest 100); 2 for the second EC
+    % (highest 2); none for the third EC, whose class holds those of the first.
+    m = struct('ec', {[repmat(ecs(r(1)), 6, 1); repmat(ecs(r(2)), 2, 1)]}, 'release', 'x');
+    m.kcat = [10; 20; 30; 40; 50; 100; 1; 2];
+    m.log10kcat = log10(m.kcat);
+    saveKcatSource(model, struct('rxns', {model.ec.rxns(r(1:2))}, 'kcats', [1; 5]), 'srcA', 'modelAdapter', adapter);
+    model.ec.kcat(r) = [5000; 40; 50];
+    tuned = struct('rxns', {model.ec.rxns(r)});
+    flags = flagTunedKcats(model, tuned, 'measurements', m, 'modelAdapter', adapter);
+    verifyEqual(testCase, flags.ecRxn, model.ec.rxns(r(1:3)))
+    verifyEqual(testCase, flags.fold, [50; 8; 0.5], 'AbsTol', 1e-9)
+    verifyEqual(testCase, flags.flagged, [true; false; false])
+    verifyEqual(testCase, flags.reference, [100; 5; 100])
+    verifyEqual(testCase, flags.maxSource, [1; 5; NaN])
+    verifyEqual(testCase, flags.maxMeasured, [100; 2; 100])
+    verifyEqual(testCase, flags.measuredLevel, [4; 3; 3])
+    verifyEqual(testCase, flags.nMeasured, [6; 2; 6])
+    flags = flagTunedKcats(model, tuned, 'foldAbove', 5, 'measurements', m, 'modelAdapter', adapter);
+    verifyEqual(testCase, flags.flagged, [true; true; false])
+    % Exactly foldAbove times the reference is not flagged.
+    model.ec.kcat(r(1)) = 1000;
+    flags = flagTunedKcats(model, tuned, 'measurements', m, 'modelAdapter', adapter);
+    verifyEqual(testCase, flags.fold(1), 10, 'AbsTol', 1e-9)
+    verifyFalse(testCase, any(flags.flagged))
+    model.ec.kcat(r(1)) = 5000;
+    % The sources option leaves a source file out of the reference.
+    flags = flagTunedKcats(model, tuned, 'sources', {}, 'measurements', m, 'modelAdapter', adapter);
+    verifyTrue(testCase, all(isnan(flags.maxSource)))
+    % Without a measurement table, the sources give the reference.
+    flags = flagTunedKcats(model, tuned, 'modelAdapter', adapter);
+    verifyTrue(testCase, all(isnan(flags.maxMeasured)))
+    verifyEqual(testCase, flags.reference(~isnan(flags.reference)), flags.maxSource(~isnan(flags.maxSource)))
+    % Without any evidence, nothing is flagged.
+    model.ec.kcat(r(3)) = 9;
+    none = struct('rxns', {model.ec.rxns(r(3))});
+    empty = struct('ec', {cell(0, 1)}, 'kcat', zeros(0, 1), 'log10kcat', zeros(0, 1), 'release', 'x');
+    flags = flagTunedKcats(model, none, 'measurements', empty, 'modelAdapter', adapter);
+    verifyTrue(testCase, isnan(flags.reference) && isnan(flags.fold) && ~flags.flagged)
+    verifyError(testCase, @() flagTunedKcats(model, tuned, 'foldAbove', 0, 'modelAdapter', adapter), 'flagTunedKcats:foldAbove')
+end
+
 function m = measurementsFor(model)
     % Two measurements for each EC number of the model.
     ecs = unique(strtrim(split(strjoin(model.ec.eccodes(~cellfun(@isempty, model.ec.eccodes)), ';'), ';')));
