@@ -242,7 +242,23 @@ else
 end
 exe = fullfile(ravenPath, 'src', 'external', 'diamond', ['diamond' binEnd]);
 if ~isfile(exe)
-    downloadRavenBinaries({'diamond'});
+    % downloadRavenBinaries puts DIAMOND in src/external of RAVEN, or in another folder when
+    % that is not writable, and returns where (RAVEN 3.0.0b3 and newer; older ones return nothing)
+    try
+        result = downloadRavenBinaries('diamond');
+        if result.ok
+            exe = fullfile(result.folder, ['diamond' binEnd]);
+        end
+    catch
+        downloadRavenBinaries({'diamond'});
+    end
+end
+if ~isfile(exe)
+    exe = which(['diamond' binEnd]);
+end
+if isempty(exe) || ~isfile(exe)
+    error('kcatsFromHomologs:diamond', ['DIAMOND was not found and could not be downloaded. Run ' ...
+        'downloadRavenBinaries(''diamond''), or install DIAMOND from its release page and put it on the MATLAB path.'])
 end
 tmp = tempname; mkdir(tmp);
 cleanup = onCleanup(@() rmdir(tmp, 's'));

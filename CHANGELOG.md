@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+* Take the DIAMOND executable from the folder that `downloadRavenBinaries` reports, so `kcatsFromHomologs` also works when RAVEN's `src/external` cannot be written, and stop with a message that names the remedy when DIAMOND is not found.
+* Fall back to the MATLAB preferences folder, then the temporary folder, for the BRENDA files of `fetchBrendaAsset` when the `databases` folder of GECKO cannot be written.
+
 ## 4.0.0b3 (2026-11-23)
 
 Third beta toward 4.0, relative to 4.0.0b2. It requires RAVEN 3.0.0b3, and `GECKOInstaller` checks for it.
