@@ -678,6 +678,124 @@ function testShowAdapterParams_tc0740(testCase)
     verifyEqual(testCase, T.Properties.VariableNames, {'key', 'value', 'origin'})
 end
 
+function testHookIsTheFunctionOfItsOwnProject_tc0998(testCase)
+    % Two projects have a hook function of the same name in their code
+    % folder. Each adapter runs the one of its own project, whichever
+    % adapter was made last: project 1 sets tag 1, project 2 tag 2.
+    base = tempname; mkdir(base);
+    folders = cell(1, 2);
+    for k = 1:2
+        folders{k} = fullfile(base, sprintf('p%d', k));
+        mkdir(fullfile(folders{k}, 'code'));
+        writeTemp({'conv_gem = "x.xml"', 'org_name = "x"', '[matlab]', ...
+            'make_model_anaerobic = "hookTc0998"'}, fullfile(folders{k}, 'model_adapter.toml'));
+        writeTemp({'function m = hookTc0998(m)', sprintf('m.tag = %d;', k), 'end'}, ...
+            fullfile(folders{k}, 'code', 'hookTc0998.m'));
+    end
+    testCase.addTeardown(@() rmdir(base, 's'))
+    testCase.addTeardown(@() cellfun(@(f) rmpath(fullfile(f, 'code')), folders))
+    first = TomlAdapter(folders{1});
+    second = TomlAdapter(folders{2});
+    verifyEqual(testCase, first.makeModelAnaerobic(struct()).tag, 1)
+    verifyEqual(testCase, second.makeModelAnaerobic(struct()).tag, 2)
+    verifyEqual(testCase, first.makeModelAnaerobic(struct()).tag, 1)
+end
+
+function testSetDefaultWithoutInputClears_tc0999(testCase)
+    % setDefault with no input, like setDefault([]), clears the default adapter.
+    folder = tempname; mkdir(folder);
+    testCase.addTeardown(@() rmdir(folder, 's'))
+    writeTemp({'conv_gem = "x.xml"', 'org_name = "x"'}, fullfile(folder, 'model_adapter.toml'));
+    ModelAdapterManager.setDefault(folder);
+    verifyNotEmpty(testCase, ModelAdapterManager.getDefault())
+    ModelAdapterManager.setDefault();
+    verifyEmpty(testCase, ModelAdapterManager.getDefault())
+end
+
+function testConvGemAndOrgNameAreRequired_tc1000(testCase)
+    % A file without conv_gem or org_name (also an empty file) stops at load
+    % and names the key; with both it loads.
+    folder = tempname; mkdir(folder);
+    testCase.addTeardown(@() rmdir(folder, 's'))
+    file = fullfile(folder, 'model_adapter.toml');
+    cases = {{}, 'conv_gem'; {'org_name = "x"'}, 'conv_gem'; {'conv_gem = "x.xml"'}, 'org_name'};
+    for k = 1:size(cases, 1)
+        writeTemp(cases{k, 1}, file);
+        try
+            loadAdapterParams(file);
+            err = [];
+        catch err
+        end
+        verifyNotEmpty(testCase, err, cases{k, 2})
+        if ~isempty(err)
+            verifyEqual(testCase, err.identifier, 'GECKO:loadAdapterParams')
+            verifyEqual(testCase, err.message, ...
+                sprintf('%s: %s is required in model_adapter.toml', file, cases{k, 2}))
+        end
+    end
+    writeTemp({'conv_gem = "x.xml"', 'org_name = "x"'}, file);
+    verifyEqual(testCase, loadAdapterParams(file).org_name, 'x')
+end
+
+function testValueTypes_tc1001(testCase)
+    % A value of the wrong type stops at load with the key named, for
+    % true/false, number, whole number, text, list and table keys. By hand:
+    % reviewed = "false" is text; sigma = "0.5" is text; c_source = 5 is a
+    % number; max_generations = 1.5 is not whole; stage sources = "custom"
+    % is text, not a list; kegg = 5 is not a table; "proteomee" is not a
+    % UniProt type.
+    base = {'conv_gem = "x.xml"', 'org_name = "x"'};
+    cases = { ...
+        {'[uniprot]', 'reviewed = "false"'}, 'uniprot.reviewed must be true or false, found text'; ...
+        {'[uniprot]', 'reviewed = 1'}, 'uniprot.reviewed must be true or false, found a number'; ...
+        {'sigma = "0.5"'}, 'sigma must be a number, found text'; ...
+        {'sigma = true'}, 'sigma must be a number, found true or false'; ...
+        {'c_source = 5'}, 'c_source must be text, found a number'; ...
+        {'[evotune]', 'max_generations = 1.5'}, 'evotune.max_generations must be a whole number, found a number'; ...
+        {'[[kcat_assignment.stage]]', 'sources = "custom"'}, ...
+            'kcat_assignment.stage.sources must be a list of text, found text'; ...
+        {'[[kcat_assignment.stage]]', 'sources = ["custom"]', 'wildcard_limit = "3"'}, ...
+            'kcat_assignment.stage.wildcard_limit must be a whole number, found text'; ...
+        {'kegg = 5'}, 'kegg must be a table in model_adapter.toml'; ...
+        {'[uniprot]', 'type = "proteomee"'}, 'uniprot.type must be taxonomy or proteome'};
+    for k = 1:size(cases, 1)
+        folder = tempname; mkdir(folder);
+        file = fullfile(folder, 'model_adapter.toml');
+        writeTemp([base, cases{k, 1}], file);
+        try
+            loadAdapterParams(file);
+            err = [];
+        catch err
+        end
+        verifyNotEmpty(testCase, err, cases{k, 2})
+        if ~isempty(err)
+            verifyEqual(testCase, err.identifier, 'GECKO:loadAdapterParams')
+            verifySubstring(testCase, err.message, cases{k, 2})
+        end
+    end
+    folder = tempname; mkdir(folder);
+    writeTemp([base, {'sigma = 1', '[uniprot]', 'reviewed = true'}], fullfile(folder, 'model_adapter.toml'));
+    params = loadAdapterParams(folder);
+    verifyEqual(testCase, params.sigma, 1)
+    verifyTrue(testCase, params.uniprot.reviewed)
+end
+
+function testWholeNumberIdentifiers_tc1002(testCase)
+    % uniprot.id = 559292 and kegg.id = 12 are TOML integers; they are read
+    % as the text '559292' and '12', as geckopy reads them. A fraction is
+    % not an identifier.
+    folder = tempname; mkdir(folder);
+    testCase.addTeardown(@() rmdir(folder, 's'))
+    file = fullfile(folder, 'model_adapter.toml');
+    base = {'conv_gem = "x.xml"', 'org_name = "x"'};
+    writeTemp([base, {'[uniprot]', 'id = 559292', '[kegg]', 'id = 12'}], file);
+    params = loadAdapterParams(file);
+    verifyEqual(testCase, params.uniprot.ID, '559292')
+    verifyEqual(testCase, params.kegg.ID, '12')
+    writeTemp([base, {'[uniprot]', 'id = 1.5'}], file);
+    verifyError(testCase, @() loadAdapterParams(file), 'GECKO:loadAdapterParams')
+end
+
 function s = keepFields(s, template)
 % s reduced to the fields (recursively) that template has.
 fields = fieldnames(s);

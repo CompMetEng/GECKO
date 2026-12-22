@@ -121,6 +121,20 @@ function testGlpkSolverWarns_tc0771(testCase)
     verifyWarningFree(testCase, @() warnOnGlpk('sensitivityTuning'))
 end
 
+function testGlpkWarningNamesAnotherSolver_tc1003(testCase)
+    % The warning says which solver to select instead of GLPK.
+    global RAVENSOLVER
+    previous = RAVENSOLVER;
+    cleanup = onCleanup(@() assignSolver(previous));
+    RAVENSOLVER = 'glpk';
+    lastwarn('');
+    warnOnGlpk('sensitivityTuning');
+    [msg, id] = lastwarn;
+    verifyEqual(testCase, id, 'GECKO:glpkSolver')
+    verifySubstring(testCase, msg, 'Gurobi')
+    verifySubstring(testCase, msg, 'setRavenSolver')
+end
+
 function assignSolver(value)
     global RAVENSOLVER
     RAVENSOLVER = value;

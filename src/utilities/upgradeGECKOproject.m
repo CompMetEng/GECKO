@@ -58,6 +58,10 @@ projectPath = char(projectPath);
 if ~isfolder(projectPath)
     error('upgradeGECKOproject:path', 'No folder %s.', projectPath)
 end
+% The absolute path without a trailing separator, as dir returns the
+% folders of the files inside it.
+info = dir(projectPath);
+projectPath = regexprep(info(strcmp({info.name}, '.')).folder, '[\\/]+$', '');
 apply = ~p.dryRun;
 legacy = fullfile(projectPath, 'legacy', char(datetime('now', 'Format', 'yyyy-MM-dd')));
 toml = fullfile(projectPath, 'model_adapter.toml');
@@ -182,8 +186,19 @@ for k = 1:numel(models)
     end
     if apply
         model.annotation.generator = ['GECKO ' geckoVersion()];
+        % The new file is written first: the original is only moved once
+        % the write has worked.
+        newFile = fullfile(models(k).folder, [regexprep(models(k).name, '\.yml$', '') '.new.yml']);
+        try
+            writeYAMLmodel(model, newFile);
+        catch err
+            if isfile(newFile)
+                delete(newFile);
+            end
+            rethrow(err)
+        end
         keepOriginal(file);
-        writeYAMLmodel(model, file);
+        movefile(newFile, file);
     end
     add('saved ecModel', status, sprintf('%s: %d protein reactions turned forward', ...
         relative(file, projectPath), numel(changed)));
@@ -206,6 +221,7 @@ end
 % 6. Scripts that call renamed or replaced functions
 renamed = { ...
     'enzymeUsage', 'getEnzymeUsage'; ...
+    'getKcatAcrossIsozymes', 'fillKcatsFromIsozymes'; ...
     'selectKcatValue', 'assignKcatValues'; 'startGECKOproject', 'createGECKOproject'; ...
     'updateGECKOdoc', 'buildGECKOdoc'; 'copyECtoGEM', 'applyECcodes'; ...
     'addCarbonNum', 'computeCarbonWeights (RAVEN)'; 'getcarbonnum', 'computeCarbonWeights (RAVEN)'; ...
@@ -222,10 +238,10 @@ renamed = { ...
 scripts = dir(fullfile(projectPath, '**', '*.m'));
 for k = 1:numel(scripts)
     file = fullfile(scripts(k).folder, scripts(k).name);
-    if startsWith(file, fullfile(projectPath, 'legacy'))
+    if startsWith(file, [fullfile(projectPath, 'legacy') filesep])
         continue
     end
-    lines = strsplit(fileread(file), {'\r\n', '\n'});
+    lines = strsplit(fileread(file), {'\r\n', '\n'}, 'CollapseDelimiters', false);
     for r = 1:size(renamed, 1)
         hit = find(~cellfun(@isempty, regexp(lines, ['(?<![\w.])' renamed{r, 1} '\s*\('], 'once')));
         for h = hit(:)'

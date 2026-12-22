@@ -4,6 +4,9 @@
 # folder. Keys that are left out get the default listed, with their MATLAB
 # names, in GECKO's src/model_adapter/adapterParameters.tsv.
 
+# Layout version of the project folder; 4 is the current GECKO 4 layout.
+project_format = 4
+
 # Conventional GEM that this ecModel is built from.
 conv_gem = "models/yourModel.xml"
 
