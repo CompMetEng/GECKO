@@ -3438,27 +3438,27 @@ function lines = readLines(file)
     lines = strsplit(strtrim(fileread(file)), newline)';
 end
 
-function testEcFSEOFOfALightModelLeavesEssentialityEmpty_tc0966(testCase)
-    % A light ecModel has no usage_prot_* reactions to block, so the essentiality of
-    % the genes is not determined: ecFSEOF warns and the essentiality column is empty
-    % for every gene.
+function testEcFSEOFKnocksOutTheGenesByTheirRules_tc0966(testCase)
+    % The essentiality of a gene is determined by blocking the reactions whose rule
+    % is false without it, in a full and in a light ecModel (which has no
+    % usage_prot_* reactions). G5 is needed for growth (R5), and G4 for the
+    % production target R3, which has a required flux in the test.
     geckoPath = findGECKOroot;
     adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM', 'TestGEMAdapter.m'));
     model = getGeckoTestModel();
     model.geneShortNames = model.genes;
-    ecModel = makeEcModel(model, true, adapter);
-    ecModel = getECfromGEM(ecModel);
-    ecModel.ec.kcat(:) = 100;
-    ecModel.ec.source(:) = {'manual'};
-    ecModel = applyKcatConstraints(ecModel);
-    ecModel = setProtPoolSize(ecModel, [], [], [], adapter);
     adapter.params.bioRxn = 'R5';
-    lastwarn('');
-    fseof = ecFSEOF(ecModel, 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter);
-    [~, id] = lastwarn;
-    verifyEqual(testCase, id, 'ecFSEOF:noEssentiality')
-    verifyNotEmpty(testCase, fseof.geneTargets)
-    verifyTrue(testCase, all(cellfun(@isempty, fseof.geneTargets(:,5))))
+    for light = [false true]
+        ecModel = makeEcModel(model, light, adapter);
+        ecModel = getECfromGEM(ecModel);
+        ecModel.ec.kcat(:) = 100;
+        ecModel.ec.source(:) = {'manual'};
+        ecModel = applyKcatConstraints(ecModel);
+        ecModel = setProtPoolSize(ecModel, [], [], [], adapter);
+        fseof = ecFSEOF(ecModel, 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter);
+        verifyEqual(testCase, sort(fseof.geneTargets(:,1)), {'G4';'G5'})
+        verifyEqual(testCase, fseof.geneTargets(:,5), {'essential';'essential'})
+    end
 end
 
 function testEcFSEOFReactionTablesHaveTheAction_tc0968(testCase)

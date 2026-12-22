@@ -47,6 +47,10 @@ function [model, foundComplex, proposedComplex] = applyComplexData(model, vararg
 % from the same protein, so they count with the highest of their
 % stoichiometries. Other identifiers are matched as given.
 % The protID_complex column keeps the identifiers as Complex Portal lists them.
+% An enzyme with several genes (an entry such as 'G1;G2' in model.ec.genes) is
+% one protein and one subunit: the stoichiometry of Complex Portal replaces
+% the number of copies in model.ec.rxnEnzMat, also when it is lower than the
+% number of genes in the rule.
 %
 % foundComplex and proposedComplex share the following columns: rxn
 % (reaction identifier), complexID and name (Complex Portal identifiers),

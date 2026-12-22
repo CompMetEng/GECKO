@@ -11,7 +11,8 @@ function [model, changed] = upgradeEcModel(model)
 % they are, so calling it again changes nothing. Flux values of the model
 % (fluxes of usage reactions and the pool exchange) change sign with it.
 % The ecModel format (annotation.gecko_format, see saveEcModel) becomes 4
-% when it is missing or lower.
+% when it is missing or lower. Repeated UniProt accessions in model.ec.enzymes
+% are merged first with mergeSharedEnzymes.
 % geckopy has the same (upgrade_ec_model).
 %
 % Parameters
@@ -32,8 +33,9 @@ function [model, changed] = upgradeEcModel(model)
 %
 % See also
 % --------
-% upgradeGECKOproject, makeEcModel, setProtPoolSize
+% upgradeGECKOproject, makeEcModel, setProtPoolSize, mergeSharedEnzymes
 
+model = mergeSharedEnzymes(model);
 pool = find(strcmp(model.mets, 'prot_pool'));
 changed = {};
 if isempty(pool)

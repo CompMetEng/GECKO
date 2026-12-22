@@ -13,6 +13,10 @@
 * Add the action (OE, KD or KO) as sixth column of `fseof.rxnTargets` and `fseof.transportTargets` of `ecFSEOF`, and as column `action` of `ecFSEOF_rxns.tsv` and `ecFSEOF_transporter.tsv` (was: five columns).
 * Raise an error in `loadAdapterParams` that names the key when a value in `model_adapter.toml` has the wrong type, such as text for a number (was: accepted, so `reviewed = "false"` counted as true).
 * Raise an error in `loadAdapterParams` when `conv_gem` or `org_name` is missing (was: an error of a later function).
+* Give a UniProt accession one enzyme in `model.ec`: `ec.enzymes`, `ec.mw`, `ec.sequence`, `ec.concs` and the columns of `ec.rxnEnzMat` have one entry per accession, `ec.genes` holds the model genes of the accession sorted and joined with `;` (`G1;G2`; the gene id for one gene), and `ec.rxnEnzMat` is the number of copies (2 for `G1 and G2`, 1 in two rows for `G1 or G2`) (was: one enzyme per gene with the accession repeated, so `ec.genes` held one gene id per entry). `makeEcModel` takes the molecular weight and sequence of an entry from UniProt before one from KEGG, then of the first gene, and stops with `makeEcModel:geneIdWithSemicolon` for a gene id with `;` that has an enzyme. A model without shared accessions is the same as before. `splitEcGenes` splits an entry.
+* Merge the repeated accessions of a model with the new `mergeSharedEnzymes` in `loadEcModel`, `upgradeEcModel` and `saveEcModel`, with the warning `mergeSharedEnzymes:merged`, so that the shipped light human ecModel loads with 2419 enzymes (was: 2422, with `P0DUB6` three times and `P12532` twice). A model read with `readYAMLmodel` should be passed through it.
+* Add a new gene of `addNewRxnsToEC` whose accession is in `model.ec.enzymes` to that enzyme, and give two new genes with one new accession one enzyme; `enzAdded` lists the new enzymes only (was: the gene was dropped from `model.ec`, with a warning). A gene id with `;` in `newEnzymes` stops with `addNewRxnsToEC:geneIdWithSemicolon`. A gene that the entry of the enzyme already holds changes nothing (was: a warning).
+* Block the reactions whose gene rule is false without the gene to find the essentiality of a gene in `ecFSEOF`, also in a light ecModel (was: only the usage reaction of the enzyme of the gene was blocked, and a light ecModel, which has none, gave no essential gene). The result of a gene with its own accession in a full ecModel is the same, except that its reactions without a kcat are blocked as well.
 
 ### Fixes
 
@@ -75,7 +79,6 @@
 * Document in `flexibilizeEnzConcs` that the growth rate of the returned bounds can be up to 0.25 % below `expGrowth`.
 * Give the flux of `mapRxnsToConv` and the range of `ecFVA` for a reaction that only runs backwards in the conventional model (lb < 0, ub <= 0) in the direction of that model, and return such reactions as fourth output of `mapRxnsToConv` (was: the sign of the ecModel, where `makeEcModel` stores the reaction turned round).
 * Tie the isozyme rows of a light ecModel (`001_R2`, `002_R2`) in `isozymeTieMap` (was: never tied).
-* Leave the essentiality of the genes of `ecFSEOF` empty for a light ecModel, with a warning (was: a search for `usage_prot_*` reactions that do not exist, without a message).
 * Solve only the reactions of `model` in `ecFVA` (was: also `usage_prot_*` and `prot_pool_exchange`, which are not returned).
 * Increase only the isozyme row of a light ecModel that sets the enzyme cost of the reaction in `sensitivityTuning`, and report that row (was: all rows of the reaction were multiplied and the first was reported).
 * Warn in `sensitivityTuning` when a condition has an oxygen flux of 0 and the TOML adapter has no `make_model_anaerobic`, or the adapter class no `makeModelAnaerobic`, naming the condition (was: no message).
@@ -89,6 +92,19 @@
 * Run the functions of `[matlab] make_model_anaerobic` and `change_protein_biomass` from the `code` folder of the project of the adapter (was: of the project whose adapter was made last, when both have a function of that name).
 * Clear the default adapter with `ModelAdapterManager.setDefault()` (was: an error).
 * Name Gurobi as another solver in the GLPK warning.
+* Give the usage reaction of an enzyme with several genes the rule `G1 or G2` in `makeEcModel` (was: the rule of the first gene, so that the knock-out of the first gene stopped the reactions of the second).
+* Keep an enzyme, its `prot_` metabolite and its usage reaction in `getSubsetEcModel` as long as one of its genes remains, with the remaining genes in `ec.genes` (was: the usage reaction went with the first gene and `prot_<accession>` stayed without a usage reaction).
+* Remove the row of a light isozyme in `getSubsetEcModel` when its isozyme needs a removed gene, also for a gene without an enzyme and for a model that is a subset already (was: only the rows of a removed enzyme). The new `getLightIsozymes` gives the genes of the isozyme of each row.
+* Couple a reaction of a new gene of an existing accession to the enzyme in `addNewRxnsToEC` (was: an index error).
+* Look up the EC numbers of all genes of an enzyme in `getECfromDatabase`, once for each distinct number (was: one entry for each gene).
+* Count one accession as one subunit in `applyComplexData`, with the stoichiometry of Complex Portal replacing the number of copies, also when it is lower (was: an accession of two genes counted twice, so the reaction did not match the complex, or only one of the two columns got the stoichiometry).
+* Return all reactions of an enzyme with several genes in `getReactionsFromEnzyme` (was: an index error or the reactions of one gene).
+* Put a measured concentration on the one enzyme of the accession in `fillEnzConcs` (was: on the first of the entries of the accession only).
+* Count an accession with several genes as measured in `getIsozymeCoverage` and `zeroUnmeasuredIsozymes` (was: the entry without the value counted as unmeasured and the usage was set to 0).
+* List an enzyme once in `getEnzymeUsage`, `getEnzymeBottlenecks` and `reportEnzymeUsage` (was: once for each gene, so the usages added up above the real usage).
+* Count the genes of one accession as copies of one subunit in `getComplexFamilies` and `levelComplexConcs` (was: as two subunits).
+* List an enzyme once in `flexibilizeEnzConcs`, `relaxEnzConcs`, `relaxProteomicsGreedy` and `getConcControlCoeffs` (was: once for each gene, and only the first entry was found by identifier).
+* Find the reactions of the second gene of an accession in the light branch of `sensitivityTuning` (was: an index beyond the number of reactions).
 
 ### Tutorials
 
