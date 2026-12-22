@@ -4,6 +4,14 @@
 
 ### Fixes
 
+* Turn a reaction with both bounds negative round in `makeEcModel`, as one forward reaction with bounds `[-ub, -lb]` (was: split into a forward reaction with bounds `[0 0]` and a `_REV` reaction).
+* Remove the rows of an isozyme that lost a subunit from the `ec` structure in `getSubsetEcModel` of a light ecModel (was: the row stayed, with the remaining subunits only).
+* Return the reaction ids and names of a light ecModel in `getReactionsFromEnzyme` (was: an index error).
+* Accept `newRxns` without `grRules` in `addNewRxnsToEC` (was: an error about a missing field).
+* Stop `addNewRxnsToEC` before the model is changed, with an error that lists the genes of `grRules` that have no enzyme (was: an index error).
+* Strip `_REV` and `_EXP_<n>` only at the end of a reaction id in `getSubsetEcModel` (was: anywhere in the id, so `R5_REVX` was not found).
+* Change only the exponents of numbers (`e-005` to `e-05`) when `saveEcModel` writes SBML, keep the temporary copy outside the current folder and close only its own files (was: every `-00` in a line with `-00` followed by a digit, in names and notes too, the copy `backup.xml` in the current folder, and `fclose('all')`).
+* Document `newEnzymes.mw` of `addNewRxnsToEC` as a numeric vector in Da (was: a cell array).
 * Make `model.rev` of `makeEcModel` double (was: logical), so `saveEcModel` works with the current RAVEN.
 * Leave the gene names of `ecFSEOF` empty for a model without `geneShortNames` (was: an error).
 * Report a missing `gr_exp` in `sensitivityTuning` before the model is changed.
@@ -11,7 +19,6 @@
 * Run all test classes of `test/unit_tests` as GitHub Actions (was: `geckoCoreFunctionTests` only).
 * Take the DIAMOND executable from the folder that `downloadRavenBinaries` reports, so `kcatsFromHomologs` also works when RAVEN's `src/external` cannot be written, and stop with a message that names the remedy when DIAMOND is not found.
 * Fall back to the MATLAB preferences folder, then the temporary folder, for the BRENDA files of `fetchBrendaAsset` when the `databases` folder of GECKO cannot be written.
-* Stop `GECKOInstaller.install` when the functions of RAVEN 2 come before those of RAVEN 3 on the MATLAB path (was: installed without a message), and warn when RAVEN 3 is first and another RAVEN version is also on the path.
 * Say in the error for RAVEN 2 that RAVEN 3 is a separate installation and that GECKO 3 works with RAVEN 2 (was: advice to upgrade).
 * Fix `GECKOInstaller` giving the update advice for git to installations without git, and the other way round.
 

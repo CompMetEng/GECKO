@@ -16,7 +16,6 @@ classdef GECKOInstaller
             if exist('checkRaven','file') == 2
                 checkRaven;
             end
-            GECKOInstaller.checkRAVENorder(); % RAVEN 3 before RAVEN 2 on the path
             GECKOInstaller.checkRAVENExperiments(); % loadExperimentData and related functions of RAVEN
 
             % Check unique function names
@@ -117,37 +116,6 @@ classdef GECKOInstaller
                     '<a href="https://raven-docs.readthedocs.io/en/latest/installation/raven.html#upgrade">here</a>. ' ...
                     'Do not attempt to run GECKO before upgrading.'], ...
                     currVer,minmVer)
-            end
-        end
-
-        function checkRAVENorder()
-            % checkRaven exists only in RAVEN 3, so the version check passes also
-            % when RAVEN 2 comes first on the path and its functions would run.
-            % In RAVEN 3, solveLP is in src/solver, in RAVEN 2 in solver.
-            file = which('solveLP');
-            root = fileparts(fileparts(fileparts(file)));
-            if isempty(file) || exist('checkRaven','file') ~= 2
-                return % RAVEN 3 is not on the path, install reports this
-            end
-            if ~endsWith(file, fullfile('src','solver','solveLP.m')) || ~isfile(fullfile(root,'checkRaven.m'))
-                raven3 = fileparts(which('checkRaven'));
-                raven2 = fileparts(fileparts(file));
-                if isfile(fullfile(raven2,'installation','checkInstallation.m'))
-                    found = ['RAVEN 2 in ' raven2];
-                else
-                    found = file;
-                end
-                error('GECKO:ravenOrder',['MATLAB uses the functions of %s before those of RAVEN 3 in %s. ' ...
-                    'GECKO 4 works only with RAVEN 3. Run checkRaven in the folder of RAVEN 3, follow the steps at the ' ...
-                    'end of its output, then run GECKOInstaller.install again.'], found, raven3)
-            end
-            if exist('findOtherRaven','file') == 2
-                others = findOtherRaven(root);
-                if ~isempty(others)
-                    warning('GECKO:otherRaven',['Another RAVEN version is on the MATLAB path: %s. GECKO 4 works only ' ...
-                        'with RAVEN 3. Run checkRaven for the steps to remove the other version.'], ...
-                        strjoin(strcat({'RAVEN '},{others.version},{' in '},{others.folder}),', '))
-                end
             end
         end
 

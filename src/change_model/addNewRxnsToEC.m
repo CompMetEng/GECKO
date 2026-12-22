@@ -35,13 +35,13 @@ function [model, rxnsAdded, enzAdded] = addNewRxnsToEC(model, newRxns, varargin)
 % - rxns : cell array with unique strings that identifies each reaction.
 % - rxnNames : cell array with the names of each reaction.
 % - equations : cell array with equation strings. Decimal coefficients are expressed as "1.2". Reversibility is indicated by "<=>" or "=>".
-% - grRules : cell array with the gene-reaction relationship for each reaction. For example "(A and B) or (C)" means that the reaction could be catalyzed by a complex between A & B or by C on its own. A rule with brackets is split into its isozymes in disjunctive normal form, so "A and (B or C)" is the two isozymes "A and B" and "A and C". All the genes have to be present in model.genes. Add genes with addGenesRaven before calling this function if needed (opt, default '').
+% - grRules : cell array with the gene-reaction relationship for each reaction. For example "(A and B) or (C)" means that the reaction could be catalyzed by a complex between A & B or by C on its own. A rule with brackets is split into its isozymes in disjunctive normal form, so "A and (B or C)" is the two isozymes "A and B" and "A and C". All the genes have to be present in model.genes and have an enzyme in model.ec.genes, or be given in newEnzymes; otherwise the function stops with an error that lists them, before the model is changed. Add genes with addGenesRaven before calling this function if needed (opt, default '', a reaction without a rule is not coupled to any enzyme).
 %
 % The newEnzymes structure has the following fields:
 %
 % - enzymes : cell array with uniprot id.
 % - genes : cell array with the respective gene.
-% - mw : cell array with the MW.
+% - mw : numeric vector with the molecular weight of each enzyme in Da (g/mol), as in model.ec.mw.
 %
 % Additional usage notes:
 %
@@ -105,40 +105,13 @@ else
             newEnzymes.genes(toRemove) = [];
             newEnzymes.mw(toRemove) = [];
         end
-
-        if ~isempty(newEnzymes.enzymes)
-            
-            % 1. Add new genes
-            genesToAdd.genes = newEnzymes.genes;
-            genesToAdd.geneShortNames = genesToAdd.genes;
-            model = addGenesRaven(model, genesToAdd);
-
-            % 2. Add new Enzyme-usage pseudometabolite
-
-            % Validate compartment to add protein pseudoreactions
-            compartmentID = strcmp(model.compNames,params.enzyme_comp);
-            if ~any(compartmentID)
-                error(['Compartment ' params.enzyme_comp ' (specified in params.enzyme_comp) '...
-                    'cannot be found in model.compNames'])
-            end
-            compartmentID = model.comps(compartmentID);
-
-            proteinMets.mets         = strcat('prot_', newEnzymes.enzymes);
-            proteinMets.metNames     = proteinMets.mets;
-            proteinMets.compartments = compartmentID;
-            if isfield(model,'metMiriams')
-                proteinMets.metMiriams = repmat({struct('name',{{'sbo'}},'value',{{'SBO:0000252'}})},numel(proteinMets.mets),1);
-            end
-            if isfield(model,'metCharges')
-                proteinMets.metCharges = zeros(numel(proteinMets.mets),1);
-            end
-            proteinMets.metNotes = repmat({'Enzyme-usage pseudometabolite'},numel(proteinMets.mets),1);
-            model = addMets(model,proteinMets);
-        end
-        enzAdded = newEnzymes.enzymes(:);  
     end
 
-    % 3. Add new reactions
+    % The rules are checked before the model is changed.
+    % The grRules field is optional: a reaction without it has no gene rule.
+    if ~isfield(newRxns,'grRules')
+        newRxns.grRules = repmat({''},numel(newRxns.rxns),1);
+    end
 
     % The operators of a gene rule are case insensitive: write them in lower
     % case, as the rest of the function and RAVEN's addRxns expect. Gene ids
@@ -146,19 +119,60 @@ else
     newRxns.grRules = regexprep(convertCharArray(newRxns.grRules), ...
         '(?<![^\s()])(and|or)(?![^\s()])', '${lower($0)}', 'ignorecase');
 
-    % Before add the reactions validate that all the genes in grRules are
-    % present in the model.
+    % Validate that all the genes in grRules are present in the model or
+    % given as newEnzymes, and that every gene has an enzyme.
     genesInRules = strjoin(newRxns.grRules);
     genesInRules = regexp(genesInRules,'[^\s()]+','match'); % Gene ids and the words 'and' and 'or', without spaces and brackets
     genesInRules = genesInRules(~ismember(lower(genesInRules),{'and','or'}));  % Only the gene ids
-    genesInRules = setdiff(unique(genesInRules),model.genes); % Only keep new genes
+    genesInRules = unique(genesInRules);
 
-    % If there is any gene which is not present, as to be pass as
+    % If there is any gene which is not present, it has to be passed as
     % newEnzymes input
-    if ~isempty(genesInRules)
+    missingGenes = setdiff(genesInRules,[model.genes(:); newEnzymes.genes(:)]);
+    if ~isempty(missingGenes)
         errorText = 'The following genes from grRules are not present in the model, add them as newEnzymes input:';
-        error('%s', ravenList(errorText,genesInRules,false))
+        error('%s', ravenList(errorText,missingGenes,false))
     end
+
+    % A gene that is in the model but has no enzyme (for example because it
+    % has no UniProt entry) cannot be coupled to the protein pool
+    noEnzyme = setdiff(genesInRules,[model.ec.genes(:); newEnzymes.genes(:)]);
+    if ~isempty(noEnzyme)
+        errorText = 'The following genes from grRules have no enzyme in model.ec, add them as newEnzymes input:';
+        error('%s', ravenList(errorText,noEnzyme,false))
+    end
+
+    if ~isempty(newEnzymes.enzymes)
+        % 1. Add new genes
+        genesToAdd.genes = newEnzymes.genes;
+        genesToAdd.geneShortNames = genesToAdd.genes;
+        model = addGenesRaven(model, genesToAdd);
+
+        % 2. Add new Enzyme-usage pseudometabolite
+
+        % Validate compartment to add protein pseudoreactions
+        compartmentID = strcmp(model.compNames,params.enzyme_comp);
+        if ~any(compartmentID)
+            error(['Compartment ' params.enzyme_comp ' (specified in params.enzyme_comp) '...
+                'cannot be found in model.compNames'])
+        end
+        compartmentID = model.comps(compartmentID);
+
+        proteinMets.mets         = strcat('prot_', newEnzymes.enzymes);
+        proteinMets.metNames     = proteinMets.mets;
+        proteinMets.compartments = compartmentID;
+        if isfield(model,'metMiriams')
+            proteinMets.metMiriams = repmat({struct('name',{{'sbo'}},'value',{{'SBO:0000252'}})},numel(proteinMets.mets),1);
+        end
+        if isfield(model,'metCharges')
+            proteinMets.metCharges = zeros(numel(proteinMets.mets),1);
+        end
+        proteinMets.metNotes = repmat({'Enzyme-usage pseudometabolite'},numel(proteinMets.mets),1);
+        model = addMets(model,proteinMets);
+        enzAdded = newEnzymes.enzymes(:);
+    end
+
+    % 3. Add new reactions
 
     % Get reversible reactions to split
     toIrrev = find(cellfun(@(x) contains(x,'<=>'),newRxns.equations));

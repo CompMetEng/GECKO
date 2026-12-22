@@ -179,10 +179,11 @@ model.grRules(pseudoRxns)       = {''};
 model.rxnGeneMat(pseudoRxns,:)  = zeros(numel(pseudoRxns), numel(model.genes));
 
 %2: Swap direction of reactions that are defined to only carry negative flux
-to_swap=model.lb < 0 & model.ub == 0;
+to_swap=model.lb < 0 & model.ub <= 0;
 model.S(:,to_swap)=-model.S(:,to_swap);
+new_lb=0-model.ub(to_swap); % 0-0 is 0, while -0 is written as "-0"
 model.ub(to_swap)=-model.lb(to_swap);
-model.lb(to_swap)=0;
+model.lb(to_swap)=new_lb;
 
 %3: Correct rev vector: 1 if LB < 0 & UB > 0, or it is an exchange reaction:
 model.rev = zeros(size(model.rxns)); % double, as the RAVEN model structure defines it

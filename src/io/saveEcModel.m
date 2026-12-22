@@ -67,9 +67,11 @@ switch filename(end-3:end)
     case {'.xml','sbml'}
         exportModel(ecModel, filename);
         %Convert notation "e-005" to "e-05 " in stoich. coeffs. to avoid
-        %inconsistencies between Windows and MAC:
-        copyfile(filename,'backup.xml')
-        fin  = fopen('backup.xml', 'r');
+        %inconsistencies between Windows and MAC. Only exponents of numbers
+        %are changed:
+        backup = [tempname '.xml'];
+        copyfile(filename,backup)
+        fin  = fopen(backup, 'r');
         fout = fopen(filename, 'w');
         still_reading = true;
         while still_reading
@@ -77,16 +79,14 @@ switch filename(end-3:end)
             if ~ischar(inline)
                 still_reading = false;
             else
-                if ~isempty(regexp(inline,'-00[0-9]','once'))
-                    inline = strrep(inline,'-00','-0');
-                elseif ~isempty(regexp(inline,'-01[0-9]','once'))
-                    inline = strrep(inline,'-01','-1');
-                end
+                inline = regexprep(inline,'(\d[eE])-00(\d)','$1-0$2');
+                inline = regexprep(inline,'(\d[eE])-01(\d)','$1-1$2');
                 fwrite(fout, inline);
             end
         end
-        fclose('all');
-        delete('backup.xml');
+        fclose(fin);
+        fclose(fout);
+        delete(backup);
     otherwise % Assume YAML
         % The ecModel format the file follows (as project_format in
         % model_adapter.toml) and the release that wrote it.
