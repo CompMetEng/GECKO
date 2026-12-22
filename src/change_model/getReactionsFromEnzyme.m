@@ -11,7 +11,8 @@ function [rxns, kcat, idx, rxnNames, grRules] = getReactionsFromEnzyme(ecModel,p
 % Returns
 % -------
 % rxns : cell
-%     reactions that are associated with this enzyme.
+%     reactions that are associated with this enzyme. In a light ecModel, the
+%     ids of the model reactions (without the prefix of the isozyme row).
 % kcat : double
 %     kcat values of the corresponding reactions.
 % idx : double
@@ -35,6 +36,10 @@ protIdx     = find(strcmpi(ecModel.ec.enzymes,proteinId));
 ecRxnIdx    = find(ecModel.ec.rxnEnzMat(:,protIdx));
 rxns        = ecModel.ec.rxns(ecRxnIdx);
 kcat        = ecModel.ec.kcat(ecRxnIdx);
+if isfield(ecModel.ec,'geckoLight') && ecModel.ec.geckoLight
+    % The reaction identifiers of a light ecModel have a 4 character prefix
+    rxns    = extractAfter(rxns,4);
+end
 
 idx         = ecRxnIdx;
 

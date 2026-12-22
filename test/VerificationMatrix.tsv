@@ -6,10 +6,11 @@ change_model/findMetSmiles.m	tc0012, tc0407, tc0408
 change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0512	
 change_model/findMetSmiles.m	tc0012	
 change_model/getComplexData.m	tc0003, tc0004, tc0705 - File download not covered by test cases but is tested manually and works.	
-change_model/makeEcModel.m	tc0001, tc0002, tc0210, tc0212, tc0233, tc0234, tc0772	
+change_model/makeEcModel.m	tc0001, tc0002, tc0210, tc0212, tc0233, tc0234, tc0772, tc0800	
 change_model/setProtPoolSize.m	tc0005, tc0720	
 change_model/getKcatAcrossIsoenzymes.m	tc0011, tc0252	
-change_model/getSubsetEcModel.m	tc0258, tc0259	
+change_model/getSubsetEcModel.m	tc0258, tc0259, tc0801, tc0805	
+change_model/getReactionsFromEnzyme.m	tc0802	
 deprecated/applyCustomKcats.m	tc0227, tc0228, tc0229, tc0230, tc0725 (deprecation warning)	
 enzyme_usage/getEnzymeUsage.m	tc0286, tc0507, tc0508	
 enzyme_usage/reportEnzymeUsage.m	tc0286, tc0508, tc0509	
@@ -42,7 +43,7 @@ gather_kcats/extractEnzymeSubstratePairs.m	tc0096, tc0015
 gather_kcats/convertCustomKcats.m	tc0091, tc0092, tc0094, tc0725	
 change_model/upgradeEcModel.m	tc0093, tc0094, tc0099	
 io/loadProtData.m	tc0101, tc0102, tc0260, tc0298, tc0299, tc0313	
-change_model/addNewRxnsToEC.m	tc0211, tc0232, tc0237, tc0500	
+change_model/addNewRxnsToEC.m	tc0211, tc0232, tc0237, tc0500, tc0803, tc0804	
 change_model/mapRxnsToConv.m	tc0213	
 flux_analysis/ecFVA.m	tc0214	
 flux_analysis/ecFSEOF.m	tc0100, tc0236, tc0706	
@@ -103,7 +104,7 @@ utilities/createGECKOproject.m	tc0068, tc0703 (deprecated 'class' format), tc070
 utilities/*	Not explicitly tested - The code has existed for a long time. There are a lot of functions in here, unclear which of them are still useful and functional.	
 io/loadConventionalGEM.m	tc0009, tc0711
 io/loadEcModel.m	tc0009, tc0099
-io/saveEcModel.m	tc0009, tc0099, tc0603
+io/saveEcModel.m	tc0009, tc0099, tc0603, tc0806
 io/loadEcModel.m	tc0009, tc0099, tc0700
 io/saveEcModel.m	tc0009, tc0099, tc0700
 tutorials/full_ecModel/model_adapter.toml	tcm0001 - does not test all aspects of the adapter, but some.	

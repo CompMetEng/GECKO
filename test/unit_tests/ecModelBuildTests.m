@@ -205,6 +205,120 @@ function testApplyKcatConstraintsLightSkipsEnzymeWithoutMass_tc0238(testCase)
     verifyEqual(testCase, actual, expected, 'AbsTol', 1e-10)
 end
 
+function testMakeEcModelTurnsRoundAReactionWithTwoNegativeBounds_tc0800(testCase)
+    % R3 is m1 => m2 with bounds [-10 -1]: it carries between 1 and 10 of
+    % flux from m2 to m1. The ecModel has one forward reaction R3 with the
+    % stoichiometry negated (m1 +1, m2 -1) and bounds [1 10], and no R3_REV.
+    adapter = getAdapter();
+    model = getGeckoTestModel();
+    i = strcmp(model.rxns, 'R3');
+    model.lb(i) = -10;
+    model.ub(i) = -1;
+    ecModel = makeEcModel(model, false, adapter);
+    j = strcmp(ecModel.rxns, 'R3');
+    verifyEqual(testCase, sum(startsWith(ecModel.rxns, 'R3')), 1)
+    verifyEqual(testCase, [ecModel.lb(j) ecModel.ub(j)], [1 10])
+    verifyEqual(testCase, full(ecModel.S(strcmp(ecModel.mets, 'm1c'), j)), 1)
+    verifyEqual(testCase, full(ecModel.S(strcmp(ecModel.mets, 'm2c'), j)), -1)
+end
+
+function testGetSubsetEcModelLightDropsIsozymeThatLostASubunit_tc0801(testCase)
+    % R2 is 'G1 and G2 or G3': the light ecModel has the isozyme rows {G1,G2}
+    % and {G3}. A context model without G1 has the isozyme {G3} only, so the
+    % row {G1,G2} is removed and one row of R2 remains.
+    adapter = getAdapter();
+    model = getGeckoTestModel();
+    ecModel = makeEcModel(model, true, adapter);
+    smallGEM = struct('rxns', {model.rxns}, 'genes', {setdiff(model.genes, {'G1'})});
+    small = getSubsetEcModel(ecModel, smallGEM);
+    rows = find(strcmp(extractAfter(small.ec.rxns, 4), 'R2'));
+    verifyEqual(testCase, numel(rows), 1)
+    verifyEqual(testCase, small.ec.genes(small.ec.rxnEnzMat(rows,:) ~= 0), {'G3'})
+    verifyEqual(testCase, size(small.ec.rxnEnzMat, 1), numel(small.ec.rxns))
+end
+
+function testGetReactionsFromEnzymeLightModel_tc0802(testCase)
+    % P4 is the enzyme of G4, which catalyses R3. The light ecModel names the
+    % row 001_R3; the function returns the reaction R3 with its name and rule.
+    adapter = getAdapter();
+    model = getGeckoTestModel();
+    ecModel = makeEcModel(model, true, adapter);
+    [rxns, kcat, idx, rxnNames, grRules] = getReactionsFromEnzyme(ecModel, 'P4');
+    verifyEqual(testCase, rxns, {'R3'})
+    verifyEqual(testCase, idx, find(strcmp(ecModel.ec.rxns, '001_R3')))
+    verifyEqual(testCase, kcat, ecModel.ec.kcat(idx))
+    verifyEqual(testCase, rxnNames, ecModel.rxnNames(strcmp(ecModel.rxns, 'R3')))
+    verifyEqual(testCase, grRules, {'G4'})
+end
+
+function testAddNewRxnsToECWithoutGrRules_tc0803(testCase)
+    % grRules is optional: a transport reaction is added without a gene rule
+    % and without a row in ec.rxns.
+    adapter = getAdapter();
+    model = getGeckoTestModel();
+    ecModel = makeEcModel(model, false, adapter);
+    nEc = numel(ecModel.ec.rxns);
+    newRxns.rxns      = {'N1'};
+    newRxns.rxnNames  = {'new transport'};
+    newRxns.equations = {'m2[c] => m1[c]'};
+    ecModel2 = addNewRxnsToEC(ecModel, newRxns, 'modelAdapter', adapter);
+    verifyEqual(testCase, sum(strcmp(ecModel2.rxns, 'N1')), 1)
+    verifyEqual(testCase, numel(ecModel2.ec.rxns), nEc)
+end
+
+function testAddNewRxnsToECStopsForGeneWithoutEnzyme_tc0804(testCase)
+    % G6 is in the model but has no UniProt entry, so it has no enzyme. The
+    % function stops with an error that names G6.
+    adapter = getAdapter();
+    model = getGeckoTestModel();
+    x.rxns = {'X1'}; x.rxnNames = {'X1'}; x.equations = {'m1[c] => m2[c]'}; x.grRules = {'G6'};
+    model = addRxns(model, x, 3, '', true, true);
+    ecModel = makeEcModel(model, false, adapter);
+    verifyFalse(testCase, ismember('G6', ecModel.ec.genes))
+    newRxns.rxns      = {'N1'};
+    newRxns.rxnNames  = {'new'};
+    newRxns.equations = {'m2[c] => m1[c]'};
+    newRxns.grRules   = {'G6'};
+    try
+        addNewRxnsToEC(ecModel, newRxns, 'modelAdapter', adapter);
+        msg = '';
+    catch ME
+        msg = ME.message;
+    end
+    verifyTrue(testCase, contains(msg, 'G6'))
+    verifyFalse(testCase, contains(msg, 'Index'))
+end
+
+function testGetSubsetEcModelReactionIdWithRevInside_tc0805(testCase)
+    % R5_REVX is a conventional reaction whose id contains _REV. Only a suffix
+    % is stripped, so the context model that holds every reaction of the model
+    % keeps it.
+    adapter = getAdapter();
+    model = getGeckoTestModel();
+    model.rxns{strcmp(model.rxns, 'R5')} = 'R5_REVX';
+    ecModel = makeEcModel(model, false, adapter);
+    smallGEM = struct('rxns', {model.rxns}, 'genes', {model.genes});
+    small = getSubsetEcModel(ecModel, smallGEM);
+    verifyTrue(testCase, any(strcmp(small.rxns, 'R5_REVX')))
+end
+
+function testSaveEcModelSbmlKeepsTextInNames_tc0806(testCase)
+    % Only the exponents of numbers are rewritten ('1e-005' to '1e-05'). A
+    % reaction name that contains '-001' is written as it is.
+    adapter = getAdapter();
+    model = getGeckoTestModel();
+    ecModel = makeEcModel(model, false, adapter);
+    ecModel.rxnNames{strcmp(ecModel.rxns, 'R3')} = 'abc-001xyz';
+    tmp = tempname;
+    mkdir(fullfile(tmp, 'models'));
+    adapter.params.path = tmp;
+    cleaner = onCleanup(@() rmdir(tmp, 's'));
+    saveEcModel(ecModel, 'x.xml', adapter);
+    txt = fileread(fullfile(tmp, 'models', 'x.xml'));
+    verifyTrue(testCase, contains(txt, 'abc-001xyz'))
+    verifyFalse(testCase, contains(txt, 'abc-01xyz'))
+end
+
 function adapter = getAdapter()
 geckoPath = findGECKOroot;
 adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));

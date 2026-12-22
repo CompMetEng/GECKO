@@ -30,7 +30,7 @@ function smallEcModel = getSubsetEcModel(bigEcModel,smallGEM)
 %     smallEcModel = getSubsetEcModel(bigEcModel,smallGEM);
 
 % Check if models were derived from the same starting GEM
-Rxn_format = regexprep(bigEcModel.rxns,'_REV|_EXP_\d+','');
+Rxn_format = regexprep(regexprep(bigEcModel.rxns,'_EXP_\d+$',''),'_REV$','');
 rxnsDiff = find(~ismember(smallGEM.rxns,Rxn_format));
 if numel(rxnsDiff) > 0
     error('%s', ravenList(['While both models should have derived from the same starting ',...
@@ -56,8 +56,18 @@ else
     smallEcModel = removeGenes(bigEcModel,genesToRemove,true,true,false);
 end
 
-% Remove genes from ec-structure
+% Remove the rows of isozymes that lost a subunit, in a light ecModel the
+% reaction itself remains with the other isozymes
 enzToRemove = ismember(smallEcModel.ec.genes,genesToRemove);
+rowsToRemove = any(smallEcModel.ec.rxnEnzMat(:,enzToRemove),2);
+smallEcModel.ec.rxns(rowsToRemove)        = [];
+smallEcModel.ec.kcat(rowsToRemove)        = [];
+smallEcModel.ec.source(rowsToRemove)      = [];
+smallEcModel.ec.notes(rowsToRemove)       = [];
+smallEcModel.ec.eccodes(rowsToRemove)     = [];
+smallEcModel.ec.rxnEnzMat(rowsToRemove,:) = [];
+
+% Remove genes from ec-structure
 smallEcModel.ec.genes(enzToRemove)       = [];
 smallEcModel.ec.enzymes(enzToRemove)     = [];
 smallEcModel.ec.concs(enzToRemove)       = [];
@@ -66,7 +76,7 @@ smallEcModel.ec.sequence(enzToRemove)    = [];
 smallEcModel.ec.rxnEnzMat(:,enzToRemove) = [];
 
 % Remove any reaction (except prot_ associated) that is absent from smallGEM
-trimRxns = regexprep(smallEcModel.rxns,'_REV|_EXP_\d+','');
+trimRxns = regexprep(regexprep(smallEcModel.rxns,'_EXP_\d+$',''),'_REV$','');
 protRxns = startsWith(smallEcModel.rxns,{'usage_prot_','prot_pool_exchange'});
 keepRxns = ismember(trimRxns,smallGEM.rxns) | protRxns;
 smallEcModel = removeReactions(smallEcModel,~keepRxns, true, true, true);
