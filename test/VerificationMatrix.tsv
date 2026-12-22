@@ -1,9 +1,9 @@
 Function/File (in src)	Verification	Comments
 BrendaParser/*	Not explicitly tested - The code has existed for a long time	
 change_model/applyComplexData.m	tc0003, tc0004, tc0103, tc0501, tc0837	
-change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0831, tc0832	
+change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0831, tc0832, tc0512, tc0910	
 change_model/findMetSmiles.m	tc0012, tc0407, tc0408, tc0874	
-change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0512	
+change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0512, tc0910	
 change_model/findMetSmiles.m	tc0012	
 change_model/getComplexData.m	tc0003, tc0004, tc0705, tc0834, tc0835, tc0836, tc0838, tc0839 - File download not covered by test cases but is tested manually and works.	
 change_model/makeEcModel.m	tc0001, tc0002, tc0210, tc0212, tc0233, tc0234, tc0772, tc0800	
@@ -15,11 +15,11 @@ deprecated/applyCustomKcats.m	tc0227, tc0228, tc0229, tc0230, tc0725 (deprecatio
 enzyme_usage/getEnzymeUsage.m	tc0286, tc0507, tc0508	
 enzyme_usage/reportEnzymeUsage.m	tc0286, tc0508, tc0509	
 gather_kcats/fuzzyKcatMatching.m	tc0010, tc0223, tc0224, tc0225, tc0226, tc0231, tc0239, tc0860, tc0861, tc0862, tc0863, tc0864	
-gather_kcats/getStandardKcat.m	tc0256, tc0257, tc0309, tc0310	
+gather_kcats/getStandardKcat.m	tc0256, tc0257, tc0309, tc0310, tc0900, tc0901, tc0902	
 deprecated/mergeDLKcatAndFuzzyKcats.m	tc0011; tc0241; tc0703 (deprecation warning)	
 deprecated/readDLKcatOutput.m	tc0724 (forwards to kcatsFromDLKcat)	
 deprecated/runDLKcat.m	tc0724 (deprecation error)
-gather_kcats/assignKcatValues.m	tc0011 - we did not test all possible parameterizations here; also tc0104, tc0311
+gather_kcats/assignKcatValues.m	tc0011 - we did not test all possible parameterizations here; also tc0104, tc0311, tc0906
 deprecated/writeDLKcatInput.m	tc0724 (deprecation error)
 gather_kcats/getEcRxnKeys.m	tc0070, tc0076	
 gather_kcats/saveKcatSource.m	tc0071, tc0073, tc0076, tc0078, tc0871	
@@ -27,14 +27,14 @@ gather_kcats/loadKcatSource.m	tc0071, tc0072, tc0073, tc0076, tc0077, tc0078, tc
 gather_kcats/kcatsFromBrenda.m	tc0074, tc0078, tc0226	
 gather_kcats/kcatsFromDLKcat.m	tc0015, tc0727 (Docker replaced by a script), tc0035, tc0037, tc0074, tc0078, tc0303, tc0304, tc0701, tc0868, tc0869 - the default 'via' reads data/DLKcat.tsv or goes to OKP (tc0701 stops at the missing API key)	
 gather_kcats/kcatsFromOKP.m	tc0023 (input of a job), tc0030 (fetch with a replaced webread), tc0069 (CatRange), tc0075, tc0865, tc0866 - reads a stored result; the submit request itself needs the OKP service	
-gather_kcats/collectKcats.m	tc0079, tc0080, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0098, tc0300, tc0714, tc0725	
-gather_kcats/assignKcats.m	tc0079, tc0083	
+gather_kcats/collectKcats.m	tc0079, tc0080, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0098, tc0300, tc0714, tc0725, tc0900, tc0903, tc0904, tc0908, tc0911	
+gather_kcats/assignKcats.m	tc0079, tc0083, tc0900	
 gather_kcats/updateKcatSources.m	tc0082, tc0087, tc0702 (dlkcat without data/DLKcat.tsv needs an OKP key), tc0871	
-gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0306, tc0721, tc0723, tc0873	
+gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0306, tc0721, tc0723, tc0873, tc0907	
 gather_kcats/loadBrendaMeasurements.m	tc0085	
 gather_kcats/ecTreeEstimate.m	tc0084, tc0307	
 gather_kcats/kcatsFromECTree.m	tc0086, tc0087, tc0308	
-gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090	
+gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0907	
 gather_kcats/loadBrendaMeasurements.m	tc0085, tc0403	
 gather_kcats/ecTreeEstimate.m	tc0084	
 gather_kcats/kcatsFromECTree.m	tc0086, tc0087	
@@ -57,7 +57,7 @@ utilities/upgradeGECKOproject.m	tc0094, tc0099
 gather_kcats/reviewKcatAssignment.m	Has only been tested by running it manually, not tested by test cases
 gather_kcats/ecStatsFromBrenda.m	Not verified against real BRENDA data in this environment -- see its own TODO comment
 gather_kcats/mergeKcats.m	tc0240, tc0301	
-gather_kcats/reviewKcatAssignment.m	tc0402 (the ec-maximum check); the other checks have only been tested by running it manually
+gather_kcats/reviewKcatAssignment.m	tc0402 (the ec-maximum check), tc0909 (the isozymes of a light model); the other checks have only been tested by running it manually
 gather_kcats/ecStatsFromBrenda.m	tc0400, tc0401 - not verified against a real BRENDA pull
 gather_kcats/mergeKcats.m	tc0240	
 get_enzyme_data/applyECcodes.m	tc0841	
@@ -120,10 +120,10 @@ tutorials/tutorial_yeast-GEM/code/sumBioMass.m	Not explicitly tested - The code 
 tutorials/tutorial_yeast-GEM/code/sumProtein.m	Not explicitly tested - The code has existed for a long time	
 gather_kcats/formatKcatSource.m	tc0701, tc0702, tc0703, tc0706, tc0707, tc0713, tc0714, tc0718	
 gather_kcats/parseKcatSource.m	tc0704, tc0705, tc0706, tc0709, tc0710, tc0711, tc0712, tc0715, tc0716, tc0717, tc0719, tc0720, tc0721, tc0722	
-gather_kcats/assignKcatValues.m	tc0707 - the source text of a match	
-gather_kcats/getStandardKcat.m	tc0709 - the tuned standard row is kept	
-gather_kcats/removeStandardKcat.m	tc0710	
-gather_kcats/reviewKcatAssignment.m	tc0711 - the labels custom and standard are recognised by their origin	
+gather_kcats/assignKcatValues.m	tc0707 - the source text of a match, tc0906	
+gather_kcats/getStandardKcat.m	tc0709 - the tuned standard row is kept, tc0900, tc0901, tc0902	
+gather_kcats/removeStandardKcat.m	tc0710, tc0900, tc0905	
+gather_kcats/reviewKcatAssignment.m	tc0711 - the labels custom and standard are recognised by their origin, tc0909	
 change_model/setKcatForReactions.m	tc0708	
 kcat_tuning/sensitivityTuning.m	tc0713, tc0714 - the tuning status of the source	
 kcat_tuning/evotune/*	resolveTunableContext by tc0712; the tuning status that cmaesKcatTuning writes into the source has not been tested by a test case	

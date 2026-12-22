@@ -6,7 +6,7 @@ function [model, rxnIdx] = assignKcatValues(model,kcatList,varargin)
 %
 % From a kcatList with predicted or suggested kcat values, where each
 % reaction may have multiple entries, one kcat value is selected and written
-% to model.ec.kcat. Zero values are discarded from the start. By default,
+% to model.ec.kcat. Zero and NaN values are discarded from the start. By default,
 % the maximum value is chosen, but alternatives are available. The kcatList
 % structure is an output of e.g. kcatsFromBrenda, kcatsFromDLKcat or
 % kcatsFromOKP.
@@ -25,7 +25,7 @@ function [model, rxnIdx] = assignKcatValues(model,kcatList,varargin)
 %     - substrates : substrate names, matching model.metNames.
 %     - kcats : predicted kcat value in /sec.
 %     - kcatSource : optional, the source of each entry; entries with a zero
-%       kcat are discarded together with their source.
+%       or NaN kcat are discarded together with their source.
 %
 % Name-Value Arguments
 % --------------------
@@ -45,7 +45,8 @@ function [model, rxnIdx] = assignKcatValues(model,kcatList,varargin)
 % overwrite : char
 %     whether existing kcat values should be overwritten. Options: 'true',
 %     'false', 'ifHigher'. The last option will overwrite only if the new
-%     kcat value is higher (default 'true').
+%     kcat value is higher (default 'true'). A kcat of 0 or NaN in model.ec.kcat
+%     counts as not assigned: 'false' and 'ifHigher' write over it.
 %
 % Returns
 % -------
@@ -84,8 +85,8 @@ if isempty(criteria)
     criteria = 'max';
 end
 
-% Remove zero kcat values. Only adjusting fields that are used later.
-removeZero                      = kcatList.kcats == 0;
+% Remove zero and NaN kcat values. Only adjusting fields that are used later.
+removeZero                      = kcatList.kcats == 0 | isnan(kcatList.kcats);
 nEntries                        = numel(removeZero);
 wildcardLvl = nan(nEntries, 1);
 origin      = nan(nEntries, 1);
@@ -144,13 +145,13 @@ switch overwrite
         model.ec.kcat(idxInModelUnique) = selectedKcats;
         model.ec.source(idxInModelUnique) = selectedSource;
     case 'false'
-        emptyKcats = find(model.ec.kcat == 0);
+        emptyKcats = find(model.ec.kcat == 0 | isnan(model.ec.kcat));
         [idxInModelUnique,whickKcats] = intersect(idxInModelUnique,emptyKcats,'stable');
         model.ec.kcat(idxInModelUnique) = selectedKcats(whickKcats);
         model.ec.source(idxInModelUnique) = selectedSource(whickKcats);
         
     case 'ifHigher'
-        higherKcats = model.ec.kcat(idxInModelUnique) < selectedKcats;
+        higherKcats = model.ec.kcat(idxInModelUnique) < selectedKcats | isnan(model.ec.kcat(idxInModelUnique));
         selectedKcats(~higherKcats) = [];
         selectedSource(~higherKcats) = [];
         idxInModelUnique(~higherKcats) = [];

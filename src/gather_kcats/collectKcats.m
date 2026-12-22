@@ -73,11 +73,21 @@ function [decisions, report, ecModel] = collectKcats(model, varargin)
 % - with standard, the remaining reactions get the standard kcat
 %   (getStandardKcat).
 %
+% Every row of data/kcats/custom.tsv is a custom kcat, whatever its source
+% column says, including an empty one: model.ec.source reads custom, and the
+% row's own label is kept in the detail of the row as source=<label>.
+%
+% The standard pseudoenzyme of an earlier call is removed before the source
+% files are read, so a second call gives the model of the first.
+%
 % A source file a stage names that does not exist is reported and left out.
 % When a stage lists custom, data/kcats/custom.tsv does not exist and the
 % GECKO 3 file data/customKcats.tsv does, the error
 % collectKcats:legacyCustomKcats is raised: convertCustomKcats writes
 % data/customKcats.tsv as data/kcats/custom.tsv.
+%
+% When standard is true and no source file gave a kcat for any reaction, the
+% error collectKcats:noKcat names the folder that was searched.
 %
 % Parameters
 % ----------
@@ -106,7 +116,8 @@ function [decisions, report, ecModel] = collectKcats(model, varargin)
 %     - preset: the preset used, or '' with stages;
 %     - missing: source files the stages name that do not exist;
 %     - sources: per source file loaded, its unmatched, partial and invalid
-%       rows (see loadKcatSource).
+%       rows (see loadKcatSource). The field is the source name, made a
+%       valid field name with matlab.lang.makeValidName.
 % ecModel : struct
 %     the model with the decided kcats, before applyKcatConstraints; this
 %     is what assignKcats returns, after applying the constraints.
@@ -133,7 +144,10 @@ params = modelAdapter.params;
 config = kcatAssignmentConfig(params);
 kcatDir = fullfile(params.path, 'data', 'kcats');
 
-ecModel = model;
+% The standard pseudoenzyme of an earlier call is removed first, so that the
+% source files are mapped to the reactions of the model only and a second
+% call gives the model of the first.
+ecModel = removeStandardKcat(model);
 nEc = numel(ecModel.ec.rxns);
 ecModel.ec.kcat(:) = 0;
 ecModel.ec.source(:) = {''};
@@ -154,7 +168,10 @@ loaded = struct();
         file = fullfile(kcatDir, [name '.tsv']);
         if isfile(file)
             [list, rep] = loadKcatSource(ecModel, file);
-            report.sources.(name) = rep;
+            report.sources.(matlab.lang.makeValidName(name)) = rep;
+            if strcmp(name, 'custom')
+                list = labelAsCustom(list);
+            end
         elseif strcmp(name, 'custom') && isfile(fullfile(params.path, 'data', 'customKcats.tsv'))
             error('collectKcats:legacyCustomKcats', ['%s is a GECKO 3 custom kcats file, which ' ...
                 'collectKcats does not read. convertCustomKcats(ecModel) writes it as %s.'], ...
@@ -176,12 +193,13 @@ for s = 1:numel(config.stages)
         lists = {};
         for t = 1:numel(st.files)
             name = st.files{t};
-            if ~isfield(loaded, name)
-                loaded.(name) = loadSource(name);
+            field = matlab.lang.makeValidName(name);
+            if ~isfield(loaded, field)
+                loaded.(field) = loadSource(name);
             end
-            if ~isempty(loaded.(name))
+            if ~isempty(loaded.(field))
                 names{end+1} = name; %#ok<AGROW>
-                lists{end+1} = loaded.(name); %#ok<AGROW>
+                lists{end+1} = loaded.(field); %#ok<AGROW>
             end
         end
         if isempty(names)
@@ -213,10 +231,11 @@ for s = 1:numel(config.stages)
     for t = 1:numel(st.files)
         token = st.files{t};
         name = sourceFile(token);
-        if ~isfield(loaded, name)
-            loaded.(name) = loadSource(name);
+        field = matlab.lang.makeValidName(name);
+        if ~isfield(loaded, field)
+            loaded.(field) = loadSource(name);
         end
-        list = loaded.(name);
+        list = loaded.(field);
         if isempty(list)
             continue
         end
@@ -259,6 +278,11 @@ if config.isozymes && ~ecModel.ec.geckoLight
     stage(before & ecModel.ec.kcat > 0) = {'isozymes'};
 end
 if config.standard
+    if ~any(ecModel.ec.kcat > 0)
+        error('collectKcats:noKcat', ['No kcat source file in %s gave a kcat for this model, so ' ...
+            'there is no standard kcat to assign. updateKcatSources gathers the source files ' ...
+            'that [kcat_assignment] names.'], kcatDir)
+    end
     ecModel = getStandardKcat(ecModel, 'modelAdapter', modelAdapter);
     n = numel(ecModel.ec.rxns);
     stage(end+1:n) = {''};
@@ -291,6 +315,24 @@ if p.writeReport
 end
 nOpen = sum(strcmp(stage, ''));
 fprintf('Kcats decided for %d of %d reactions.\n', numel(stage) - nOpen, numel(stage));
+end
+
+function list = labelAsCustom(list)
+% Every row of custom.tsv is a custom kcat, whatever its source column says
+% (an empty one included): the row's label moves to its detail.
+labels = cellfun(@(x) strtrim(char(x)), list.kcatSource(:), 'UniformOutput', false);
+detail = list.detail(:);
+for i = 1:numel(labels)
+    if ~isempty(labels{i}) && ~strcmp(normalizeSource(labels{i}), 'custom')
+        if isempty(detail{i})
+            detail{i} = ['source=' labels{i}];
+        else
+            detail{i} = [detail{i} '; source=' labels{i}];
+        end
+    end
+end
+list.detail = detail;
+list.kcatSource = repmat({'custom'}, numel(labels), 1);
 end
 
 function s = normalizeSource(label)

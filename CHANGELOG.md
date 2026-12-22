@@ -5,6 +5,9 @@
 ### Breaking changes
 
 * Refuse an OKP method without parameters in `kcatCombineParams.tsv` (CatRange) when `model_adapter.toml` is read and a stage combines it, with a message that lists the methods that can be combined (was: an error when the kcats were assigned).
+* Raise `kcatAssignment:config` for a select stage that lists `brenda`, `sabio_rk` or an unknown `database_` tier; the BRENDA rows are read through `database_exact`, `database_top` and `database_bottom` (was: the stage selected nothing, without a message).
+* Raise `collectKcats:noKcat`, which names the `data/kcats` folder, when `standard` is true and no source file gave a kcat for any reaction (was: every kcat was NaN with the source `standard`).
+* Raise `applyKcatConstraints:unknownReaction` for an identifier in `updateRxns` that is not in `model.ec.rxns` of a full model (was: the identifier was ignored).
 
 ### Fixes
 
@@ -51,6 +54,13 @@
 * Write the input of `kcatsFromDLKcat` with `'via', 'docker'` to a temporary file and replace `data/DLKcat.tsv` only after a successful run (was: the earlier predictions were overwritten before the run).
 * Treat the first line of `data/DLKcat.tsv` as a header only when its kcat field is not a number (was: always, so a file without a header lost a row).
 * Percent-encode the metabolite name in the PubChem request of `findMetSmiles` (was: a name with `/`, `?`, `#` or `%` failed and was cached as without a match).
+* Remove the standard enzyme of an earlier call before `collectKcats` and `getStandardKcat` count or add rows, so that a second `assignKcats` or `getStandardKcat` gives the ec, S and bounds of the first call (was: the rows and the enzyme cost of the standard enzyme were added again, and the standard kcats of the first call counted in the medians of the second).
+* Use indices of `model.rxns` for the reactions with a GPR and no ec row in `getStandardKcat` (was: positions among the reactions with a GPR, so a reaction added later got no standard kcat and another reaction could get it).
+* Clear the `prot_pool` coefficient of the reactions of the standard enzyme and update the right reactions in `removeStandardKcat` of a light model (was: the coefficient stayed, and ec rows were used as indices of `model.rxns`).
+* Use every row of `custom.tsv` as a custom kcat, whatever its source column says, an empty one included; the label is kept in the detail as `source=<label>` (was: rows labelled `brenda` or `sabio_rk`, or with an empty source, were dropped without a message).
+* Treat a NaN kcat as unset in `assignKcatValues`: NaN values of the list are discarded, and `overwrite` `false` and `ifHigher` write over a NaN kcat of the model (was: `false` kept it and `ifHigher` did not replace it).
+* Count the isozymes of a light model (`001_R2`, `002_R2`) as one reaction in the repeated-value check of `reviewKcatAssignment` (was: as two reactions).
+* Accept source names that are no valid field name, such as `my-src`, in `collectKcats`; the field of `report.sources` is made with `matlab.lang.makeValidName` (was: an error).
 
 ## 4.0.0b3 (2026-11-23)
 

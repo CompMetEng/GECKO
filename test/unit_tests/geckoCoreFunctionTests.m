@@ -2835,6 +2835,8 @@ function testKcatDecisionsFileHeader_tc0714(testCase)
     [ecModel, adapter, project] = buildScratchProject();
     cleanupDir = onCleanup(@() rmdir(project, 's'));
     delete(fullfile(project, 'data', 'customKcats.tsv'));
+    % The project has no kcat source file, so there is no standard kcat to assign.
+    adapter.params.kcat_assignment = struct('standard', false);
     [~, decisions] = evalc('collectKcats(ecModel, ''modelAdapter'', adapter);');
     verifyEqual(testCase, decisions.Properties.VariableNames, ...
         {'ecRxn','stage','source','kcat','candidates','spreadLog10','sdLog10'})

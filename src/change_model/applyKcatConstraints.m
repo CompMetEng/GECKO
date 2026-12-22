@@ -25,7 +25,9 @@ function model = applyKcatConstraints(model,varargin)
 %     isozymes. An identifier that is in both or in neither raises the
 %     error applyKcatConstraints:ambiguousReaction or
 %     applyKcatConstraints:unknownReaction. A logical vector or indices
-%     refer to model.rxns for light models.
+%     refer to model.rxns for light models. For full models, an identifier
+%     that is not in model.ec.rxns raises the error
+%     applyKcatConstraints:unknownReaction.
 %
 % Returns
 % -------
@@ -63,6 +65,11 @@ elseif isnumeric(updateRxns)
 elseif iscellstr(updateRxns) || ischar(updateRxns) || isstring(updateRxns)
     updateRxnsIds = convertCharArray(updateRxns);
     updateRxnsIds = updateRxnsIds(:);
+    if ~model.ec.geckoLight && ~all(ismember(updateRxnsIds,model.ec.rxns))
+        error('applyKcatConstraints:unknownReaction', ...
+            'The identifiers %s are not in model.ec.rxns.', ...
+            strjoin(updateRxnsIds(~ismember(updateRxnsIds,model.ec.rxns)),', '))
+    end
     if model.ec.geckoLight
         isCobra = ismember(updateRxnsIds,model.rxns);
         isEc    = ismember(updateRxnsIds,model.ec.rxns);
