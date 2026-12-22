@@ -19,7 +19,6 @@
 * Run all test classes of `test/unit_tests` as GitHub Actions (was: `geckoCoreFunctionTests` only).
 * Take the DIAMOND executable from the folder that `downloadRavenBinaries` reports, so `kcatsFromHomologs` also works when RAVEN's `src/external` cannot be written, and stop with a message that names the remedy when DIAMOND is not found.
 * Fall back to the MATLAB preferences folder, then the temporary folder, for the BRENDA files of `fetchBrendaAsset` when the `databases` folder of GECKO cannot be written.
-* Stop `GECKOInstaller.install` when the functions of RAVEN 2 come before those of RAVEN 3 on the MATLAB path (was: installed without a message), and warn when RAVEN 3 is first and another RAVEN version is also on the path.
 * Say in the error for RAVEN 2 that RAVEN 3 is a separate installation and that GECKO 3 works with RAVEN 2 (was: advice to upgrade).
 * Fix `GECKOInstaller` giving the update advice for git to installations without git, and the other way round.
 
