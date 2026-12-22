@@ -184,11 +184,11 @@ model.S(:,to_swap)=-model.S(:,to_swap);
 model.ub(to_swap)=-model.lb(to_swap);
 model.lb(to_swap)=0;
 
-%3: Correct rev vector: true if LB < 0 & UB > 0, or it is an exchange reaction:
-model.rev = false(size(model.rxns));
+%3: Correct rev vector: 1 if LB < 0 & UB > 0, or it is an exchange reaction:
+model.rev = zeros(size(model.rxns)); % double, as the RAVEN model structure defines it
 for i = 1:length(model.rxns)
     if (model.lb(i) < 0 && model.ub(i) > 0) || sum(model.S(:,i) ~= 0) == 1
-        model.rev(i) = true;
+        model.rev(i) = 1;
     end
 end
 

@@ -4,6 +4,11 @@
 
 ### Fixes
 
+* Make `model.rev` of `makeEcModel` double (was: logical), so `saveEcModel` works with the current RAVEN.
+* Leave the gene names of `ecFSEOF` empty for a model without `geneShortNames` (was: an error).
+* Report a missing `gr_exp` in `sensitivityTuning` before the model is changed.
+* Run `checkRaven` in `GECKOInstaller.install`, which downloads the binaries of RAVEN that are missing, such as those of libSBML, and tests them and the solvers (was: only the version of RAVEN was checked).
+* Run all test classes of `test/unit_tests` as GitHub Actions (was: `geckoCoreFunctionTests` only).
 * Take the DIAMOND executable from the folder that `downloadRavenBinaries` reports, so `kcatsFromHomologs` also works when RAVEN's `src/external` cannot be written, and stop with a message that names the remedy when DIAMOND is not found.
 * Fall back to the MATLAB preferences folder, then the temporary folder, for the BRENDA files of `fetchBrendaAsset` when the `databases` folder of GECKO cannot be written.
 

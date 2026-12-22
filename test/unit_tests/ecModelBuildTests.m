@@ -17,6 +17,17 @@ function testLightNestedGeneRuleExpandsToIsozymes_tc0210(testCase)
     verifyEqual(testCase, sum(strcmp(ecModel.ec.rxns, '003_R2')), 0)
 end
 
+function testMakeEcModelRevIsDouble_tc0772(testCase)
+    % RAVEN defines model.rev as double, and exportModel and writeYAMLmodel
+    % refuse another class.
+    adapter = getAdapter();
+    for light = [false true]
+        ecModel = makeEcModel(getGeckoTestModel(), light, adapter);
+        verifyClass(testCase, ecModel.rev, 'double')
+        verifyEqual(testCase, unique(ecModel.rev(startsWith(ecModel.rxns, 'R'))), 0)
+    end
+end
+
 function testAddNewRxnsToECNestedRuleAndGeneIdWithOr_tc0211(testCase)
     % The gene ids of the rule are whole words, so 'orfX' is a gene and not
     % the operator 'or' followed by 'fX', and the nested rule is split into

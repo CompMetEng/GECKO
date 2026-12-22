@@ -321,7 +321,12 @@ fseof.rxnTargets(transportRxns,:) = [];
 % Report gene targets
 geneIdx              = cellfun(@(x) find(strcmpi(model.genes,x)),genes);
 fseof.geneTargets(:,1) = genes;
-fseof.geneTargets(:,2) = model.geneShortNames(geneIdx);
+% A model without any short name can lack the field
+if isfield(model,'geneShortNames')
+    fseof.geneTargets(:,2) = model.geneShortNames(geneIdx);
+else
+    fseof.geneTargets(:,2) = {''};
+end
 fseof.geneTargets(:,3) = num2cell(slope_genes);
 fseof.geneTargets(:,4) = target_type_genes;
 fseof.geneTargets(:,5) = essentiality;
