@@ -96,6 +96,7 @@ if isfield(data, 'matlab') && isfield(data.matlab, 'params')
     checkMatlabParams(data.matlab.params, tomlFile);
     params = mergeStruct(params, data.matlab.params);
 end
+checkOkpCombinable(params, tomlFile);
 end
 
 function map = adapterParameterMap()
@@ -246,13 +247,48 @@ if ischar(method)
 elseif iscell(method) && ~isempty(method) && all(cellfun(@ischar, method))
     names = method(:)';
 else
-    error('GECKO:loadAdapterParams', '%s: kcat_sources.okp.method must be a string', tomlFile);
+    error('GECKO:loadAdapterParams', '%s: kcat_sources.okp.method must be a string or a non-empty list of strings', tomlFile);
 end
 known = okpMethodNames();
 unknown = unique(names(~ismember(names, known)), 'stable');
 if ~isempty(unknown)
     error('kcatAssignment:config', 'Unknown OKP method %s in [kcat_sources.okp] method; supported: %s', ...
         strjoin(unknown, ', '), strjoin(known, ', '))
+end
+end
+
+function checkOkpCombinable(params, tomlFile)
+% An OKP method that a stage combines needs parameters in
+% kcatCombineParams.tsv: those of the project's data/brenda folder when it
+% has the file, otherwise those of GECKO's BRENDA release (all methods but
+% CatRange, which predicts classes).
+try
+    config = kcatAssignmentConfig(params);
+catch
+    return % other errors of the configuration are reported where it is used
+end
+files = {};
+for s = 1:numel(config.stages)
+    if strcmp(config.stages(s).action, 'combine')
+        files = [files, config.stages(s).files]; %#ok<AGROW>
+    end
+end
+files = unique(files(startsWith(files, 'okp_')), 'stable');
+known = okpMethodNames();
+knownFiles = okpFileNames();
+projectFile = fullfile(params.path, 'data', 'brenda', 'kcatCombineParams.tsv');
+if isfile(projectFile)
+    % the first column of the lines that are not comments
+    sources = regexp(fileread(projectFile), '(?m)^(?!#)([^\t\r\n]*)', 'tokens');
+    combinable = ismember(knownFiles, [{}, sources{:}]);
+else
+    combinable = ~strcmp(known, 'CatRange');
+end
+refused = known(ismember(knownFiles, files) & ~combinable);
+if ~isempty(refused)
+    error('GECKO:loadAdapterParams', ['%s: %s has no parameters in kcatCombineParams.tsv and a ' ...
+        'stage of [kcat_assignment] combines it. Methods that can be combined: %s.'], ...
+        tomlFile, strjoin(refused, ', '), strjoin(known(combinable), ', '))
 end
 end
 

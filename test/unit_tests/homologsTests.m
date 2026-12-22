@@ -36,6 +36,20 @@ function testKcatsFromHomologs_tc0095(testCase)
     verifyEmpty(testCase, high.rxns)
 end
 
+function testKcatsFromHomologsReadsCompressedMeasurements_tc0867(testCase)
+    % A BRENDA folder with measurements.tsv.xz and no measurements.tsv is
+    % used as it is: the result is that of tc0095.
+    [status, ~] = system('xz --version');
+    assumeEqual(testCase, status, 0)
+    [model, adapter, project] = buildProject();
+    table = fullfile(project, 'data', 'measurements.tsv');
+    verifyEqual(testCase, system(sprintf('xz "%s"', table)), 0)
+    verifyFalse(testCase, isfile(table))
+    kcatList = kcatsFromHomologs(model, 'save', false, 'modelAdapter', adapter);
+    verifyEqual(testCase, kcatList.rxns, {'R3'})
+    verifyEqual(testCase, kcatList.kcats, 20, 'RelTol', 1e-12)
+end
+
 function testSubstrateMatching_tc0096(testCase)
     % ChEBI and MetaNetX annotations first, then the name; geckopy's
     % test_metabolite_inchikeys has the same case.

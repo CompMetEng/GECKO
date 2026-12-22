@@ -44,6 +44,17 @@ function testFindMetSmilesCachesNoMatchButNotFailures_tc0409(testCase)
     verifyWarning(testCase, @() quietFind(model, adapter), 'findMetSmiles:requestFailed')
 end
 
+function testFindMetSmilesEncodesTheNameInTheUrl_tc0874(testCase)
+    % A name with a space and a slash is percent-encoded in the path of the
+    % request: 'D-glucose 6-phosphate / x' is asked as
+    % D-glucose%206-phosphate%20%2F%20x.
+    adapter = cacheAdapter(testCase, sprintf('a\tCCO\n'));
+    fakeWebread(testCase, {'D-glucose%206-phosphate%20%2F%20x', ''});
+    model = struct('metNames', {{'a'; 'D-glucose 6-phosphate / x'}});
+    [~, out] = evalc('findMetSmiles(model, ''modelAdapter'', adapter, ''verbose'', false)');
+    verifyEqual(testCase, out.metSmiles, {'CCO'; 'C1CC1'})
+end
+
 function fakeWebread(testCase, answers)
     % Put a webread and a pause on the path that answer from a table: the
     % last path element of the URL selects the name, a non-empty identifier

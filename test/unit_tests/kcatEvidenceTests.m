@@ -221,6 +221,23 @@ function m = measurementsFor(model)
     m = struct('ec', {repelem(ecs, 2)}, 'log10kcat', v, 'kcat', 10 .^ v, 'release', 'BRENDA release test');
 end
 
+function testKcatsForReactionsOkpTrueUsesTheAdapterMethod_tc0870(testCase)
+    % okp = true asks for the first OKP method of [kcat_sources.okp]: KinForm-H
+    % by default, UniKP when the adapter lists UniKP before KinForm-H. Without
+    % an API key each job fails and is reported, and the call goes on.
+    oldEnv = getenv('OKP_API_KEY');
+    cleanupEnv = onCleanup(@() setenv('OKP_API_KEY', oldEnv));
+    setenv('OKP_API_KEY', '');
+    [model, adapter] = buildProject();
+    i = find(~cellfun(@isempty, model.ec.eccodes) & any(model.ec.rxnEnzMat, 2), 1);
+    m = measurementsFor(model);
+    out = evalc('kcatsForReactions(model, i, ''okp'', true, ''measurements'', m, ''modelAdapter'', adapter);');
+    verifySubstring(testCase, regexprep(out, '\s+', ' '), 'No OKP predictions from: KinForm-H.')
+    adapter.params.kcat_sources = struct('okp', struct('method', {{'UniKP', 'KinForm-H'}}));
+    out = evalc('kcatsForReactions(model, i, ''okp'', true, ''measurements'', m, ''modelAdapter'', adapter);');
+    verifySubstring(testCase, regexprep(out, '\s+', ' '), 'No OKP predictions from: UniKP.')
+end
+
 function [base, adapter, project] = buildProject(light)
     if nargin < 1
         light = false;

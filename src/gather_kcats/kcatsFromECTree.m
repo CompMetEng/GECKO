@@ -110,7 +110,7 @@ if p.save
     end
     saveKcatSource(model, kcatList, p.saveAs, 'modelAdapter', modelAdapter, ...
         'generator', 'kcatsFromECTree', 'parameters', parameters, ...
-        'data', measurements.release);
+        'data', measurements.release, 'inputs', kcatSourceInputs(model, {'ec'}));
     fprintf('EC-tree kcats for %d reactions written to %s\n', numel(kcatList.rxns), file);
 end
 end

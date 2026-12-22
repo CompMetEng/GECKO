@@ -90,7 +90,7 @@ config.okpMethod = {'KinForm-H'};
 if isfield(config.sources, 'okp') && isfield(config.sources.okp, 'method') && ~isempty(config.sources.okp.method)
     given = config.sources.okp.method;
     if ~(ischar(given) || (iscell(given) && all(cellfun(@ischar, given))))
-        error('kcatAssignment:config', 'kcat_sources.okp.method must be a string');
+        error('kcatAssignment:config', 'kcat_sources.okp.method must be a string or a non-empty list of strings');
     end
     config.okpMethod = cellstr(given);
     config.okpMethod = config.okpMethod(:)';

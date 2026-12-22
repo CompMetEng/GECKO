@@ -188,6 +188,119 @@ end
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
+function testFuzzyKcatMatchingOrganismAtKeggIndex42_tc0860(testCase)
+    % A model organism that is the 42nd organism of the KEGG list (the index
+    % equals the character code of '*') still gets the closest organism with
+    % data. Organisms Genus1 to Genus50, distance |i - j|: of the BRENDA
+    % organisms Genus43 (distance 1, kcat 10) and Genus50 (distance 8, kcat
+    % 100), Genus43 is the closest, so the kcat is 10 at origin 2.
+    names = arrayfun(@(i) sprintf('Genus%d species', i), 1:50, 'UniformOutput', false);
+    kcats = {'1.1.1.1\tS1\tGenus43 species\t10\t10\t1\t*', '1.1.1.1\tS1\tGenus50 species\t100\t100\t1\t*'};
+    adapter = fuzzyFixture(testCase, kcats, {}, {}, names, abs((1:50)' - (1:50)));
+    adapter.params.org_name = 'Genus42 species';
+    kcatList = fuzzyKcatMatching(singleReactionModel('1.1.1.1', {'S1'}), 'ecRxns', [], ...
+        'modelAdapter', adapter, 'kcatAggregation', 'max');
+    verifyEqual(testCase, kcatList.kcats, 10)
+    verifyEqual(testCase, kcatList.origin, 2)
+end
+
+function testFuzzyKcatMatchingWildcardPrefixRepeatsInEc_tc0861(testCase)
+    % A specific activity of 1.1.1.1 is found at wildcard level 2, where the
+    % prefix '1.1.' occurs twice in the code: 60 umol/min/mg * 50000 g/mol /
+    % 60000 = 50 /s.
+    kcats = {'9.9.9.9\tS9\tother other\t5\t5\t1\t*'};
+    sa = {'1.1.1.1\t*\ttestus testus\t60\t60\t1\t*'};
+    mw = {'1.1.1.1\t*\ttestus testus\t50000\t1\t*'};
+    adapter = fuzzyFixture(testCase, kcats, sa, mw, {'testus testus'}, 0);
+    adapter.params.org_name = 'testus testus';
+    kcatList = fuzzyKcatMatching(singleReactionModel('1.1.1.1', {'S1'}), 'ecRxns', [], ...
+        'modelAdapter', adapter, 'kcatAggregation', 'max', 'forceWClvl', 2);
+    verifyEqual(testCase, kcatList.kcats, 50, 'AbsTol', 1e-9)
+    verifyEqual(testCase, kcatList.wildcardLvl, 2)
+end
+
+function testFuzzyKcatMatchingGenusOfModelOrganism_tc0862(testCase)
+    % The model organism 'alpha three' is not in the KEGG list: the first
+    % KEGG organism of its genus (alpha one) is the reference. Distances:
+    % alpha one to alpha two 1, to beta one 5; the closest organism with
+    % data is alpha two (kcat 10), not beta one (kcat 100).
+    names = {'alpha one', 'alpha two', 'beta one'};
+    kcats = {'1.1.1.1\tS1\talpha two\t10\t10\t1\t*', '1.1.1.1\tS1\tbeta one\t100\t100\t1\t*'};
+    adapter = fuzzyFixture(testCase, kcats, {}, {}, names, [0 1 5; 1 0 5; 5 5 0]);
+    adapter.params.org_name = 'alpha three';
+    kcatList = fuzzyKcatMatching(singleReactionModel('1.1.1.1', {'S1'}), 'ecRxns', [], ...
+        'modelAdapter', adapter, 'kcatAggregation', 'max');
+    verifyEqual(testCase, kcatList.kcats, 10)
+end
+
+function testFuzzyKcatMatchingSubstrateAfterUnnamedMetabolite_tc0863(testCase)
+    % The first substrate has no name, the second is S2 (kcat 77; another
+    % substrate has 5): the match on S2 is origin 1 with kcat 77.
+    kcats = {'1.1.1.1\tS2\ttestus testus\t77\t77\t1\t*', '1.1.1.1\tOTHER\ttestus testus\t5\t5\t1\t*'};
+    adapter = fuzzyFixture(testCase, kcats, {}, {}, {'testus testus'}, 0);
+    adapter.params.org_name = 'testus testus';
+    kcatList = fuzzyKcatMatching(singleReactionModel('1.1.1.1', {'', 'S2'}), 'ecRxns', [], ...
+        'modelAdapter', adapter, 'kcatAggregation', 'max');
+    verifyEqual(testCase, kcatList.kcats, 77)
+    verifyEqual(testCase, kcatList.origin, 1)
+end
+
+function testFuzzyKcatMatchingReactionWithoutSubstrate_tc0864(testCase)
+    % A reaction that only produces metabolites is matched at the levels that
+    % do not use the substrate: the one kcat of its EC in the model
+    % organism, 10, at origin 3.
+    adapter = fuzzyFixture(testCase, {'1.1.1.1\tS1\ttestus testus\t10\t10\t1\t*'}, {}, {}, {'testus testus'}, 0);
+    adapter.params.org_name = 'testus testus';
+    model = singleReactionModel('1.1.1.1', {'S1'});
+    model.S = sparse([1; 1]);
+    kcatList = fuzzyKcatMatching(model, 'ecRxns', [], 'modelAdapter', adapter, 'kcatAggregation', 'max');
+    verifyEqual(testCase, kcatList.kcats, 10)
+    verifyEqual(testCase, kcatList.origin, 3)
+end
+
+function adapter = fuzzyFixture(testCase, kcatRows, saRows, mwRows, phylNames, phylDistances)
+    % An adapter whose BRENDA folder has the given tab-separated rows (without
+    % header) and a KEGG organism list with the given names and distances.
+    adapter = getTestAdapter();
+    scratch = tempname;
+    brendaDir = fullfile(scratch, 'data');
+    mkdir(brendaDir);
+    testCase.addTeardown(@() rmdir(scratch, 's'));
+    writeTable(fullfile(brendaDir, 'kcat.tsv'), '# BRENDA release test-fixture - kcat in 1/s', ...
+        'ec_code\tsubstrate\torganism\tkcat_max\tkcat_median\tn\treferences', kcatRows);
+    writeTable(fullfile(brendaDir, 'mw.tsv'), '# BRENDA release test-fixture - molecular weight in g/mol', ...
+        'ec_code\tsubstrate\torganism\tmw\tn\treferences', [mwRows, {'0.0.0.0\t*\tplaceholder\t1\t1\t*'}]);
+    writeTable(fullfile(brendaDir, 'sa.tsv'), '# BRENDA release test-fixture - specific activity in umol/min/mg', ...
+        'ec_code\tsubstrate\torganism\tsa_max\tsa_median\tn\treferences', [saRows, {'0.0.0.0\t*\tplaceholder\t1\t1\t1\t*'}]);
+    phylDistStruct.ids = arrayfun(@(i) sprintf('k%d', i), 1:numel(phylNames), 'UniformOutput', false);
+    phylDistStruct.names = phylNames(:)';
+    phylDistStruct.distMat = phylDistances; %#ok<STRNU>
+    save(fullfile(brendaDir, 'PhylDist.mat'), 'phylDistStruct');
+    adapter.params.path = scratch;
+end
+
+function writeTable(file, line1, line2, rows)
+    fid = fopen(file, 'w');
+    fprintf(fid, [line1 '\n']);
+    fprintf(fid, [line2 '\n']);
+    for i = 1:numel(rows)
+        fprintf(fid, [rows{i} '\n']);
+    end
+    fclose(fid);
+end
+
+function model = singleReactionModel(ec, substrates)
+    % One reaction that consumes the substrates (coefficient -1) and makes P
+    mets = [substrates(:); {'P'}];
+    model.rxns = {'r1_EXP_1'};
+    model.metNames = mets;
+    model.mets = mets;
+    model.S = sparse(reshape([-ones(numel(substrates), 1); 1], numel(mets), 1));
+    model.ec.rxns = {'r1_EXP_1'};
+    model.ec.eccodes = {ec};
+    model.ec.geckoLight = false;
+end
+
 function adapter = getTestAdapter()
     geckoPath = findGECKOroot;
     adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));

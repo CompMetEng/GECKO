@@ -7,8 +7,10 @@ function report = updateKcatSources(model, varargin)
 %
 % - a file is outdated when its header records other settings than
 %   [kcat_sources.<name>] asks for (presets set these for brenda and
-%   ec_tree), or, for brenda and ec_tree, another BRENDA release than the
-%   BRENDA files in use;
+%   ec_tree), other EC numbers, enzymes, sequences or SMILES than the model
+%   has (as far as the header records the data the file was computed from;
+%   a file without that record is not compared), or, for brenda, ec_tree and
+%   homologs, another BRENDA release than the BRENDA files in use;
 % - brenda and ec_tree are made again; dlkcat reads data/DLKcat.tsv if it
 %   exists and otherwise predicts with the DLKcat method of
 %   OpenKineticsPredictor (see kcatsFromDLKcat); okp_<method> and dlkcat
@@ -127,6 +129,22 @@ disp(report)
                 nt = sprintf('%s differs from model_adapter.toml', f{i});
                 return
             end
+        end
+        if isfield(meta, 'inputs') && ~isempty(meta.inputs)
+            % What the file was computed from, as far as it records it
+            recordedInputs = jsondecode(meta.inputs);
+            labels = struct('ec', 'EC numbers', 'enzymes', 'enzymes', 'sequences', 'sequences', 'smiles', 'SMILES');
+            keys = intersect(fieldnames(recordedInputs), fieldnames(labels), 'stable');
+            current = kcatSourceInputs(model, keys);
+            for i = 1:numel(keys)
+                if ~strcmp(recordedInputs.(keys{i}), current.(keys{i}))
+                    st = 'outdated';
+                    nt = sprintf('%s of the model differ from those of the file', labels.(keys{i}));
+                    return
+                end
+            end
+        elseif ~strcmp(name, 'dlkcat')
+            nt = 'no record of its inputs; delete the file to gather it again';
         end
         if any(strcmp(name, {'brenda','ec_tree','homologs'}))
             release = brendaRelease(modelAdapter, name);

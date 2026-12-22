@@ -87,7 +87,9 @@ if any(~metMatch)
         failed = false;
         for attempt = 1:10
             try
-                smileResult = webread(['https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/' uniqueNames{i} '/property/CanonicalSMILES/TXT'], webOptions);
+                %The name is a path segment: percent-encoded, with %20 for a space
+                encodedName = strrep(urlencode(uniqueNames{i}), '+', '%20');
+                smileResult = webread(['https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/' encodedName '/property/CanonicalSMILES/TXT'], webOptions);
                 %Sometimes multiple lines are given, with alternative SMILES. Only
                 %keep the first suggestion.
                 smileResult = strtrim(strtok(smileResult, newline));

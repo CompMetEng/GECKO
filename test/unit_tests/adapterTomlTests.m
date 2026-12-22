@@ -459,8 +459,8 @@ function testOkpMethodAtLoad_tc0744(testCase)
     base = {'conv_gem = "x.xml"', 'org_name = "x"', '[kcat_sources.okp]'};
     known = 'CataPro, CatRange, DLKcat, EITLEM, KinForm-H, KinForm-L, OmniESI, OmniESI-O2DENet, UniKP';
     cases = { ...
-        {'method = 1'}, 'kcat_sources.okp.method must be a string'; ...
-        {'method = [1, 2]'}, 'kcat_sources.okp.method must be a string'; ...
+        {'method = 1'}, 'kcat_sources.okp.method must be a string or a non-empty list of strings'; ...
+        {'method = [1, 2]'}, 'kcat_sources.okp.method must be a string or a non-empty list of strings'; ...
         {'method = "CatPred"'}, ['Unknown OKP method CatPred in [kcat_sources.okp] method; supported: ' known]};
     for k = 1:size(cases, 1)
         folder = tempname; mkdir(folder);
@@ -478,6 +478,44 @@ function testOkpMethodAtLoad_tc0744(testCase)
             verifyEqual(testCase, err.message, cases{k,2})
         end
     end
+end
+
+function testOkpMethodWithoutCombineParametersAtLoad_tc0872(testCase)
+    % CatRange has no parameters in kcatCombineParams.tsv: the default preset
+    % combines the OKP predictions, so the adapter is refused, naming the
+    % methods that can be combined; a preset without a combine stage, or a
+    % list of methods without CatRange, is accepted.
+    base = {'conv_gem = "x.xml"', 'org_name = "x"'};
+    folder = tempname; mkdir(folder);
+    cleanupDir = onCleanup(@() rmdir(folder, 's'));
+    file = fullfile(folder, 'model_adapter.toml');
+    writeTemp([base, {'[kcat_sources.okp]', 'method = ["UniKP", "CatRange"]'}], file);
+    try
+        loadAdapterParams(file);
+        err = [];
+    catch err
+    end
+    verifyNotEmpty(testCase, err)
+    verifyEqual(testCase, err.message, [file ': CatRange has no parameters in kcatCombineParams.tsv and a ' ...
+        'stage of [kcat_assignment] combines it. Methods that can be combined: CataPro, DLKcat, EITLEM, ' ...
+        'KinForm-H, KinForm-L, OmniESI, OmniESI-O2DENet, UniKP.'])
+    writeTemp([base, {'[kcat_assignment]', 'preset = "gecko_median"', '[kcat_sources.okp]', 'method = "CatRange"'}], file);
+    params = loadAdapterParams(file);
+    verifyEqual(testCase, params.kcat_sources.okp.method, 'CatRange')
+    writeTemp([base, {'[kcat_sources.okp]', 'method = ["UniKP", "KinForm-L"]'}], file);
+    loadAdapterParams(file);
+end
+
+function testOkpMethodMessageNamesTheListForm_tc0873(testCase)
+    % The check of the okp method in the kcat assignment config says that a
+    % list of names is accepted.
+    try
+        kcatAssignmentConfig(struct('kcat_sources', struct('okp', struct('method', 1))));
+        err = [];
+    catch err
+    end
+    verifyNotEmpty(testCase, err)
+    verifyEqual(testCase, err.message, 'kcat_sources.okp.method must be a string or a non-empty list of strings')
 end
 
 function testKcatSourcesTableAndAggregation_tc0745(testCase)

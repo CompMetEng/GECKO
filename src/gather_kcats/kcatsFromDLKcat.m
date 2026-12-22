@@ -10,15 +10,17 @@ function [kcatList, done] = kcatsFromDLKcat(model, varargin)
 %   with a job queue: the first call submits a job, a later call fetches
 %   the result, and done is false while the job runs.
 % - 'file': the output of an earlier run in data/DLKcat.tsv, for example
-%   of a GECKO 3 project: a tab-separated file with a header and the
-%   columns reaction, gene, substrate, SMILES, sequence and kcat. Rows
+%   of a GECKO 3 project: a tab-separated file with the columns reaction,
+%   gene, substrate, SMILES, sequence and kcat, with or without a header
+%   line (the first line is a header when its kcat field is not a
+%   number). Rows
 %   without a numeric kcat are left out, and rows with a substrate that is
 %   not in model.metNames are left out with a warning.
 % - 'docker': a local run of DLKcat in its Docker image, which needs
-%   Docker. It writes the input to data/DLKcat.tsv (one row per
-%   enzyme-substrate pair with a SMILES) and replaces it with the
-%   predictions. This is the GECKO 3 method; 'okp' runs
-%   the same predictor without Docker. A run records how many reactions it
+%   Docker. It writes the input (one row per enzyme-substrate pair with a
+%   SMILES) to a temporary file, and replaces data/DLKcat.tsv with the
+%   predictions only when the run succeeds. This is the GECKO 3 method;
+%   'okp' runs the same predictor without Docker. A run records how many reactions it
 %   covered in data/DLKcat_run.txt, so that the source file says so also
 %   when the output is read later.
 %
@@ -127,8 +129,12 @@ if strcmp(via, 'docker')
         error('kcatsFromDLKcat:noDocker', ['A local DLKcat run needs Docker, which was not ' ...
             'found. Install it from https://www.docker.com, or use ''via'', ''okp''.'])
     end
-    writeDLKcatInput(model, 'ecRxns', p.ecRxns, 'modelAdapter', modelAdapter, 'overwrite', true);
-    runDLKcat('modelAdapter', modelAdapter);
+    inputFile = fullfile(modelAdapter.params.path, 'data', 'DLKcat_input.tsv');
+    cleanInput = onCleanup(@() deleteIfExists(inputFile));
+    writeDLKcatInput(model, 'ecRxns', p.ecRxns, 'modelAdapter', modelAdapter, ...
+        'filename', inputFile, 'overwrite', true);
+    runDLKcat('modelAdapter', modelAdapter, 'filePath', inputFile);
+    movefile(inputFile, outFile);
     fid = fopen(runFile, 'w');
     if ~isempty(p.ecRxns)
         fprintf(fid, 'ecRxns: %d\n', countRxns(p.ecRxns));
@@ -148,10 +154,20 @@ if p.save
             parameters.ec_rxns = str2double(tok{1});
         end
     end
+    inputs = struct();
+    if strcmp(via, 'docker')
+        inputs = kcatSourceInputs(model, {'enzymes', 'sequences', 'smiles'});
+    end
     saveKcatSource(model, kcatList, p.saveAs, 'modelAdapter', modelAdapter, ...
-        'generator', 'kcatsFromDLKcat', 'parameters', parameters);
+        'generator', 'kcatsFromDLKcat', 'parameters', parameters, 'inputs', inputs);
     fprintf('DLKcat kcats for %d reactions written to %s\n', ...
         numel(unique(kcatList.rxns(kcatList.kcats > 0))), file);
+end
+end
+
+function deleteIfExists(file)
+if isfile(file)
+    delete(file)
 end
 end
 
@@ -277,8 +293,8 @@ fprintf('Model-specific DLKcat input stored at %s\n',filename);
 end
 
 function runDLKcat(varargin)
-% Runs DLKcat in its Docker image on data/DLKcat.tsv, which it overwrites
-% with the predictions.
+% Runs DLKcat in its Docker image on a DLKcat input file (data/DLKcat.tsv by
+% default), which it overwrites with the predictions.
 p = parseRAVENargs(varargin, { ...
     'modelAdapter', []; ...
     'filePath',     []});
@@ -357,13 +373,17 @@ if isempty(outFile)
 else
     fID      = fopen(outFile);
 end
-DLKcatOutput = textscan(fID,'%s %s %s %s %s %s','Delimiter','\t','HeaderLines',1);
+DLKcatOutput = textscan(fID,'%s %s %s %s %s %s','Delimiter','\t');
 fclose(fID);
+% The first line is a header when its kcat field is not a number.
+if ~isempty(DLKcatOutput{6}) && ~isPlainNumber(DLKcatOutput{6}(1))
+    DLKcatOutput = cellfun(@(c) c(2:end), DLKcatOutput, 'UniformOutput', false);
+end
 
 [rxns, genes, subs, kcats] = deal(DLKcatOutput{[1,2,3,6]});
 
 % A row has a kcat when its kcat field is a plain finite number.
-isNumber = ~cellfun(@isempty, regexp(strtrim(kcats), '^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$', 'once'));
+isNumber = isPlainNumber(kcats);
 kcatValues = nan(numel(kcats), 1);
 kcatValues(isNumber) = str2double(kcats(isNumber));
 usable = isfinite(kcatValues);
@@ -403,4 +423,9 @@ kcatList.rxns       = rxns;
 kcatList.genes      = genes;
 kcatList.substrates = subs;
 kcatList.kcats      = kcats;
+end
+
+function isNumber = isPlainNumber(fields)
+% Whether each field is a plain number.
+isNumber = ~cellfun(@isempty, regexp(strtrim(fields), '^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$', 'once'));
 end
