@@ -11,13 +11,18 @@ classdef GECKOInstaller
             paths = GECKOInstaller.GetFilteredSubPaths(sourceDir, GECKOInstaller.FILE_FILTER);
 
             GECKOInstaller.checkRAVENversion('3.0.0'); % Minimum RAVEN version
+            % checkRaven adds RAVEN to the path, downloads the binaries that are
+            % missing (HiGHS, libSBML) and tests model import and the solvers.
+            if exist('checkRaven','file') == 2
+                checkRaven;
+            end
             GECKOInstaller.checkRAVENExperiments(); % loadExperimentData and related functions of RAVEN
 
             % Check unique function names
             if ~exist("checkFunctionUniqueness.m")
                 error(['Cannot find RAVEN Toolbox in the MATLAB path. Make ' ...
                     'sure you have installed RAVEN in accordance to the ' ...
-                    'following instructions, including running ''checkInstallation()'': ' ...
+                    'following instructions, including running ''checkRaven'': ' ...
                     'https://raven-docs.readthedocs.io/en/latest/installation/raven.html'])
             else
                 status=checkFunctionUniqueness(paths);
@@ -98,7 +103,7 @@ classdef GECKOInstaller
                     'is too old for this GECKO version (RAVEN ' minmVer ' is required). ' ...
                     'Make sure you have installed RAVEN following the instructions available '...
                     '<a href="https://raven-docs.readthedocs.io/en/latest/installation/raven.html#install">here</a>, '...
-                    'including running ''checkInstallation()''.'])
+                    'including running ''checkRaven''.'])
             end
             if wrongVersion
                 error(['Installed RAVEN version is %s, while the minimum is %s. '...
