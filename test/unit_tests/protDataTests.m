@@ -126,3 +126,58 @@ function testLoadProtDataMeasuredZeroIsExemptFromMinValAndCutLowest_tc0313(testC
         'addStdevs', 0, 'minVal', 2.5, 'cutLowest', 20);
     verifyEqual(testCase, protData.uniprotIDs, cellstr(strcat('P', string(4:10)))')
 end
+
+function testLoadProtDataRejectsCellsThatAreNotNumbers_tc0933(testCase)
+    % A decimal comma or other text in a cell raises an error with the row
+    % and the column of the first such cell (P2 is row 2, its second
+    % replicate is column 3). The tokens NA, na, NaN, #VALUE! and an empty
+    % cell stay missing values: P2 has none left and is dropped, P1 has the
+    % mean of 1, 2 and 3 and P3 the mean of its one value 4.
+    adapter = getTestAdapter();
+    file = [tempname '.tsv'];
+    cleanupFile = onCleanup(@() delete(file));
+    writeText(file, sprintf('uniprot\tr1\tr2\tr3\nP1\t1\t2\t3\nP2\t1\t1,5\t3\n'));
+    try
+        loadProtData(3, 'protDataFile', file, 'filterData', false, 'modelAdapter', adapter);
+        error('loadProtData did not raise an error')
+    catch ME
+        verifyEqual(testCase, ME.identifier, 'loadProtData:invalidCell')
+        verifySubstring(testCase, ME.message, 'Row 2')
+        verifySubstring(testCase, ME.message, 'column 3')
+        verifySubstring(testCase, ME.message, 'decimal comma')
+    end
+    writeText(file, sprintf('uniprot\tr1\tr2\tr3\nP1\t1\t2\t3\nP2\tn.d.\t1\t3\n'));
+    verifyError(testCase, @() loadProtData(3, 'protDataFile', file, 'filterData', false, ...
+        'modelAdapter', adapter), 'loadProtData:invalidCell')
+    writeText(file, sprintf('uniprot\tr1\tr2\tr3\nP1\t1\t2\t3\nP2\tNA\tna\tNaN\nP3\t#VALUE!\t\t4\n'));
+    protData = loadProtData(3, 'protDataFile', file, 'filterData', false, 'modelAdapter', adapter);
+    verifyEqual(testCase, protData.uniprotIDs, {'P1';'P3'})
+    verifyEqual(testCase, protData.abundances, [2; 4], 'AbsTol', 1e-12)
+end
+
+function testFillEnzConcsMissingValueDoesNotReplaceMeasured_tc0934(testCase)
+    % P1 is in two rows. A NaN in either row leaves the measured value 5.
+    % Two measured values 5 and 6 give the last one, 6, and a warning that
+    % names P1.
+    model.ec.enzymes = {'P1'; 'P2'};
+    model.ec.concs = [NaN; NaN];
+    protData.uniprotIDs = {'P1'; 'P1'};
+    protData.abundances = [5; NaN];
+    filled = fillEnzConcs(model, protData);
+    verifyEqual(testCase, filled.ec.concs, [5; NaN])
+    protData.abundances = [NaN; 5];
+    filled = fillEnzConcs(model, protData);
+    verifyEqual(testCase, filled.ec.concs, [5; NaN])
+    protData.abundances = [5; 6];
+    filled = verifyWarning(testCase, @() fillEnzConcs(model, protData), 'fillEnzConcs:differentValues');
+    verifyEqual(testCase, filled.ec.concs, [6; NaN])
+    lastwarn('');
+    fillEnzConcs(model, protData);
+    verifySubstring(testCase, lastwarn, 'P1')
+end
+
+function writeText(file, text)
+    fid = fopen(file, 'w');
+    fprintf(fid, '%s', text);
+    fclose(fid);
+end
