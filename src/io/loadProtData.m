@@ -77,6 +77,11 @@ function protData = loadProtData(replPerCond, varargin)
 % - uniprotIDs : cell array with Uniprot IDs matching protData.abundances.
 % - abundances : matrix of proteomics data, where each column contains mean abundances per condition.
 %
+% A cell of the file that is empty or one of NA, na, NaN and #VALUE! is read
+% as not measured. Any other cell that is not a number raises the error
+% loadProtData:invalidCell, which names the row and the column and mentions
+% decimal commas when the cell has one.
+%
 % A protein that is not measured in a condition is NaN in abundances and
 % leaves the usage of its enzyme drawing from the protein pool (see
 % fillEnzConcs and constrainEnzConcs).
@@ -129,7 +134,7 @@ end
 
 format = '%s';
 for i=1:sum(replPerCond)
-    format = [format ' %f'];
+    format = [format ' %s'];
 end
 if ~isstruct(protDataFile)
     checkFileExistence(protDataFile);
@@ -143,10 +148,10 @@ if ~isstruct(protDataFile)
               protDataFile, nHeaderCols, sum(replPerCond), sum(replPerCond)+1)
     end
     frewind(fID);
-    protDataRaw = textscan(fID,format,'Delimiter','\t','HeaderLines',1,'TreatAsEmpty',{'NA','na','NaN','#VALUE!'});
-    uniprotIDs  = protDataRaw{1};
-    abundances  = cell2mat(protDataRaw(2:end));
+    protDataRaw = textscan(fID,format,'Delimiter','\t','HeaderLines',1);
     fclose(fID);
+    uniprotIDs  = protDataRaw{1};
+    abundances  = parseAbundanceCells(protDataRaw(2:end), uniprotIDs, protDataFile);
 else
     uniprotIDs  = protDataFile.uniprotIDs;
     abundances  = protDataFile.abundances;
@@ -222,3 +227,28 @@ protData.abundances = filtAbund(notAllNan,:);
 protData.uniprotIDs = uniprotIDs(notAllNan);
 end
 
+function abundances = parseAbundanceCells(columns, uniprotIDs, file)
+% Number matrix of the replicate columns of a proteomics file, read as text.
+% Rows that are shorter than the header are completed with empty cells.
+nRows = numel(uniprotIDs);
+abundances = nan(nRows, numel(columns));
+for j = 1:numel(columns)
+    cells = strtrim(columns{j});
+    cells(end+1:nRows, 1) = {''};
+    values = str2double(cells);
+    missing = ismember(cells, {'NA','na','NaN','#VALUE!',''}) | strcmpi(cells, 'nan');
+    hasComma = contains(cells, ',');
+    bad = ~missing & (hasComma | isnan(values) | imag(values) ~= 0);
+    if any(bad)
+        row = find(bad, 1);
+        hint = '';
+        if hasComma(row)
+            hint = ' A decimal comma is not accepted; use a decimal point.';
+        end
+        error('loadProtData:invalidCell', ['Row %d (UniProt ID %s), column %d of %s: ''%s'' is not a ' ...
+            'number and not one of NA, na, NaN, #VALUE! or empty.%s'], row, uniprotIDs{row}, j + 1, file, cells{row}, hint)
+    end
+    values(missing) = NaN;
+    abundances(:, j) = values;
+end
+end

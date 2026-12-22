@@ -2012,10 +2012,11 @@ function testReportEnzymeUsageSkipsOnlyFullyInactiveEnzymes_tc0045(testCase)
     ecModel.rxns     = {'Ra';'Rb';'Rc';'Rd';'Re';'Rf';'Rg';'prot_pool_exchange'};
     ecModel.rxnNames = ecModel.rxns;
     ecModel.grRules  = {'';'';'';'';'';'';'';''};
-    ecModel.mets     = {'prot_P3'};
-    ecModel.S        = zeros(1,numel(ecModel.rxns));
-    ecModel.S(1,strcmp(ecModel.rxns,'Re')) = -1;
-    ecModel.S(1,strcmp(ecModel.rxns,'Rf')) = -1;
+    ecModel.mets     = {'prot_P1';'prot_P2';'prot_P3'};
+    ecModel.S        = zeros(3,numel(ecModel.rxns));
+    ecModel.S(1,ismember(ecModel.rxns,{'Ra','Rb'})) = -1;
+    ecModel.S(2,ismember(ecModel.rxns,{'Rc','Rd'})) = -1;
+    ecModel.S(3,ismember(ecModel.rxns,{'Re','Rf','Rg'})) = -1;
     ecModel.ub       = 1000*ones(numel(ecModel.rxns),1);
     ecModel.ub(strcmp(ecModel.rxns,'prot_pool_exchange')) = 100;
 
@@ -3121,6 +3122,110 @@ function testLoadDatabasesNeedsUniprotID_tc0729(testCase)
     adapter.params.path = scratchDir;
     adapter.params.uniprot.ID = '';
     verifyError(testCase, @() loadDatabases('uniprot', adapter), 'loadDatabases:noUniprotID')
+end
+
+function testFlexibilizeEnzConcsTestsEnzymesTogether_tc0930(testCase)
+    % R2 and R4 are blocked, so R3 (P4) and R5 (P5) are in series and the
+    % growth rate is the flux through both. With kcat 10 per second, the
+    % coefficient of an enzyme is MW/(10*3600) per unit of flux, so a
+    % concentration of MW/36000 mg/gDCW lets a flux of 1 pass: P4 and P5 each
+    % cap growth at 1, and raising one of them gives no gain. With all usage
+    % upper bounds at 1000 and the protein pool at 1e6 the target of 5 is
+    % reached. The message states that the enzymes limit growth together and
+    % does not say that the growth rate is unrelated to enzyme constraints;
+    % no bound is changed.
+    adapter = ModelAdapterManager.getAdapter(fullfile(findGECKOroot,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));
+    adapter.params.bioRxn = 'R5';
+    ecModel = fixtureForRelaxProteomicsGreedy();
+    ecModel = setProtPoolSize(ecModel, 1000, 1, 1, adapter);
+    blocked = startsWith(ecModel.rxns, 'R2') | startsWith(ecModel.rxns, 'R4');
+    ecModel.lb(blocked) = 0;
+    ecModel.ub(blocked) = 0;
+    ecModel.ec.concs(:) = NaN;
+    for enzyme = {'P4', 'P5'}
+        idx = strcmp(ecModel.ec.enzymes, enzyme{1});
+        ecModel.ec.concs(idx) = ecModel.ec.mw(idx) / 36000;
+    end
+    ecModel = constrainEnzConcs(ecModel);
+    verifyEqual(testCase, solveLP(ecModel).f, 1, 'RelTol', 1e-6)
+
+    [text, flexModel, flexEnz] = evalc('flexibilizeEnzConcs(ecModel, ''expGrowth'', 5, ''modelAdapter'', adapter, ''verbose'', false)');
+    verifySubstring(testCase, text, 'Several enzymes limit growth together')
+    verifyEmpty(testCase, strfind(text, 'not related'))
+    verifyEmpty(testCase, flexEnz.uniprotIDs)
+    verifyEqual(testCase, flexModel.ub, ecModel.ub)
+
+    % The same with caps that let a flux of 0.0195 pass and a target of 0.02:
+    % the gain of 0.0005 is below 0.001 and is still a gain
+    slow = ecModel;
+    slow.ec.concs = ecModel.ec.concs * 0.0195;
+    slow = constrainEnzConcs(slow);
+    text = evalc('flexibilizeEnzConcs(slow, ''expGrowth'', 0.02, ''modelAdapter'', adapter, ''verbose'', false)');
+    verifySubstring(testCase, text, 'Several enzymes limit growth together')
+end
+
+function testRelaxEnzConcsNamesUnmeasuredEnzymeThatLimits_tc0931(testCase)
+    % P5 is the only catalyst of R5 and has no measured concentration, but
+    % its usage upper bound is 0. No relaxation of the measured P4 or of the
+    % pool gives growth 50, so the error is raised; with all usage upper
+    % bounds and the pool at 1000 the growth is 90 (as in the test of
+    % relaxEnzConcs), so the message names P5 and does not say that the
+    % target is not limited by protein.
+    adapter = ModelAdapterManager.getAdapter(fullfile(findGECKOroot,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));
+    ecModel = fixtureForRelaxProteomicsGreedy();
+    ecModel.ec.concs(strcmp(ecModel.ec.enzymes, 'P5')) = NaN;
+    ecModel.ub(strcmp(ecModel.rxns, 'usage_prot_P5')) = 0;
+    try
+        evalc('relaxEnzConcs(ecModel, ''expGrowth'', 50, ''bioRxn'', ''R5'', ''modelAdapter'', adapter)');
+        error('relaxEnzConcs did not raise an error')
+    catch ME
+        verifyEqual(testCase, ME.identifier, 'relaxEnzConcs:infeasible')
+        verifySubstring(testCase, ME.message, 'P5')
+        verifyEmpty(testCase, strfind(ME.message, 'not limited by protein'))
+    end
+end
+
+function testReportEnzymeUsageDecidesOnUsageNotFlux_tc0932(testCase)
+    % The usage of E is capped at 1e-6 mg/gDCW and runs at the cap. The
+    % coefficient of prot_E in R1 is -20 mg per unit of flux, so the flux of
+    % R1 is 5e-8 (below 1e-7) while it draws 20*5e-8 = 1e-6 mg/gDCW (above
+    % 1e-7). The reaction is listed in both tables.
+    m.rxns = {'R1';'usage_prot_E';'prot_pool_exchange'};
+    m.rxnNames = m.rxns;
+    m.grRules = {'gE';'gE';''};
+    m.mets = {'prot_E'};
+    m.S = sparse([-20 1 0]);
+    m.lb = zeros(3,1);
+    m.ub = [1000;1e-6;1000];
+    m.ec.geckoLight = false;
+    m.ec.enzymes = {'E'};
+    m.ec.genes = {'gE'};
+    m.ec.rxns = {'R1'};
+    m.ec.kcat = 1;
+    m.ec.source = {''};
+    m.ec.concs = 1e-6;
+    m.ec.rxnEnzMat = 1;
+    usageData = getEnzymeUsage(m, [5e-8; 1e-6; 0]);
+    report = reportEnzymeUsage(m, usageData);
+    verifyEqual(testCase, report.highCapUsage.rxnID, {'R1'})
+    verifyEqual(testCase, report.topAbsUsage.rxnID, {'R1'})
+
+    % E is capped at 1e-8 mg/gDCW, below 1e-7: R1 draws 20*5e-10 = 1e-8. A
+    % second reaction with a flux of 1e-16 draws 2e-15, which is left out.
+    m.rxns = {'R1';'usage_prot_E';'prot_pool_exchange';'R2'};
+    m.rxnNames = m.rxns;
+    m.grRules = {'gE';'gE';'';'gE'};
+    m.S = sparse([-20 1 0 -20]);
+    m.lb = zeros(4,1);
+    m.ub = [1000;1e-8;1000;1000];
+    m.ec.rxns = {'R1';'R2'};
+    m.ec.kcat = [1;1];
+    m.ec.source = {'';''};
+    m.ec.concs = 1e-8;
+    m.ec.rxnEnzMat = [1;1];
+    usageData = getEnzymeUsage(m, [5e-10; 1e-8; 0; 1e-16]);
+    report = reportEnzymeUsage(m, usageData);
+    verifyEqual(testCase, report.highCapUsage.rxnID, {'R1'})
 end
 
 function [ecModel, adapter, project] = buildScratchProject()

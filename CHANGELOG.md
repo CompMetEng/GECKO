@@ -61,6 +61,13 @@
 * Treat a NaN kcat as unset in `assignKcatValues`: NaN values of the list are discarded, and `overwrite` `false` and `ifHigher` write over a NaN kcat of the model (was: `false` kept it and `ifHigher` did not replace it).
 * Count the isozymes of a light model (`001_R2`, `002_R2`) as one reaction in the repeated-value check of `reviewKcatAssignment` (was: as two reactions).
 * Accept source names that are no valid field name, such as `my-src`, in `collectKcats`; the field of `report.sources` is made with `matlab.lang.makeValidName` (was: an error).
+* Test the usage upper bounds of all measured enzymes and the protein pool together, then of all enzymes, in `flexibilizeEnzConcs` before it states that growth is not limited by enzymes, and state which test increases growth (was: it stated that the growth rate is not related to enzyme constraints when several enzymes limit growth together).
+* Make `relaxEnzConcs:infeasible` test all usage upper bounds and the protein pool at 1000, and name the enzymes without a concentration that limit growth (was: it stated that the target is not limited by protein when the upper bound of an unmeasured enzyme was the cause).
+* Raise `loadProtData:invalidCell` with the row and column for a cell of the proteomics file that is not a number, `NA`, `na`, `NaN`, `#VALUE!` or empty, and mention decimal commas (was: an error from `cell2mat` that did not name the cell).
+* Decide in `reportEnzymeUsage` whether a reaction carries an enzyme from the usage it draws, above 1e-7 mg/gDCW (was: from the flux of the reaction, which left a slow enzyme at its cap without reaction rows in the high-capacity table).
+* Keep the measured value of a UniProt ID that is also in a row without a value in `fillEnzConcs`, and warn with `fillEnzConcs:differentValues` for different measured values (was: the last row, also when it had no value).
+* Name `relaxEnzConcs` in the warning of `flexibilizeEnzConcs` for a model without a solution, which `relaxEnzConcs` can relax.
+* Document in `flexibilizeEnzConcs` that the growth rate of the returned bounds can be up to 0.25 % below `expGrowth`.
 
 ## 4.0.0b3 (2026-11-23)
 
