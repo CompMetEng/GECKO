@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Breaking changes
+
+* Refuse an OKP method without parameters in `kcatCombineParams.tsv` (CatRange) when `model_adapter.toml` is read and a stage combines it, with a message that lists the methods that can be combined (was: an error when the kcats were assigned).
+
 ### Fixes
 
 * Turn a reaction with both bounds negative round in `makeEcModel`, as one forward reaction with bounds `[-ub, -lb]` (was: split into a forward reaction with bounds `[0 0]` and a `_REV` reaction).
@@ -32,6 +36,21 @@
 * Copy the EC numbers of a light ecModel in `applyECcodes`, joining those of the isozyme rows of one reaction (was: nothing was copied, as `ec.rxns` have the prefix `001_`).
 * Stop `downloadUniProt` with the error `downloadUniProt:noProteins` when the query returns no protein, and keep an existing file (was: a header-only file that later runs reused).
 * Keep the genes that KEGG returns in `downloadKEGG` and warn with `downloadKEGG:missingGenes` for the genes it leaves out (was: an error that stopped the download).
+* Make `kcatsForReactions` with `'okp', true` use the first method of `[kcat_sources.okp] method` (was: an error for the unknown field `okpMethods`).
+* Make `updateKcatSources` compare what a source file was computed from (EC numbers, enzymes, sequences, SMILES) with the model, from a new `# inputs:` header line that `saveKcatSource` writes (`kcatSourceInputs` makes the fingerprints); a file without the line is reported as current with the note that it has no record of its inputs (was: a change of the model was not noticed).
+* Say in the message about `[kcat_sources.okp] method` that a list of method names is accepted (was: "must be a string").
+* Assign an OKP prediction in `kcatsFromOKP` only to the reactions that have the enzyme and substrate of the input, after the currency metabolites are left out (was: to every reaction of the enzyme that consumes the metabolite).
+* Write one row per sequence and SMILES, in the order of first occurrence, in the OKP input (was: one row per reaction, enzyme and substrate, with repeated rows).
+* Make the organism of `fuzzyKcatMatching` at position 42 of the KEGG list (such as *Cricetulus griseus*) use the closest organism (was: any organism, so the maximum over all organisms).
+* Match a model organism that is not in the KEGG list to the first KEGG organism of its genus in `fuzzyKcatMatching`, as geckopy does (was: any organism).
+* Find the EC numbers of specific activities in `fuzzyKcatMatching` when the wildcard prefix occurs again in the code, such as `1.1.` in `1.1.1.1` (was: the EC number was left out).
+* Match the substrates that follow a metabolite without a name in `fuzzyKcatMatching` (was: the substrate loop stopped at the first empty name).
+* Match a reaction without a substrate in `fuzzyKcatMatching` at the levels that do not use the substrate, as geckopy does (was: kcat 0).
+* Look up the KEGG organisms of the BRENDA rows in `fuzzyKcatMatching` in a map and group the DIAMOND hits by query in `kcatsFromHomologs`; the results are the same.
+* Read `measurements.tsv.xz` in `kcatsFromHomologs` (was: only `measurements.tsv`, otherwise the BRENDA release was downloaded).
+* Write the input of `kcatsFromDLKcat` with `'via', 'docker'` to a temporary file and replace `data/DLKcat.tsv` only after a successful run (was: the earlier predictions were overwritten before the run).
+* Treat the first line of `data/DLKcat.tsv` as a header only when its kcat field is not a number (was: always, so a file without a header lost a row).
+* Percent-encode the metabolite name in the PubChem request of `findMetSmiles` (was: a name with `/`, `?`, `#` or `%` failed and was cached as without a match).
 
 ## 4.0.0b3 (2026-11-23)
 

@@ -2,7 +2,7 @@ Function/File (in src)	Verification	Comments
 BrendaParser/*	Not explicitly tested - The code has existed for a long time	
 change_model/applyComplexData.m	tc0003, tc0004, tc0103, tc0501, tc0837	
 change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0831, tc0832	
-change_model/findMetSmiles.m	tc0012, tc0407, tc0408	
+change_model/findMetSmiles.m	tc0012, tc0407, tc0408, tc0874	
 change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0512	
 change_model/findMetSmiles.m	tc0012	
 change_model/getComplexData.m	tc0003, tc0004, tc0705, tc0834, tc0835, tc0836, tc0838, tc0839 - File download not covered by test cases but is tested manually and works.	
@@ -14,7 +14,7 @@ change_model/getReactionsFromEnzyme.m	tc0802
 deprecated/applyCustomKcats.m	tc0227, tc0228, tc0229, tc0230, tc0725 (deprecation warning)	
 enzyme_usage/getEnzymeUsage.m	tc0286, tc0507, tc0508	
 enzyme_usage/reportEnzymeUsage.m	tc0286, tc0508, tc0509	
-gather_kcats/fuzzyKcatMatching.m	tc0010, tc0223, tc0224, tc0225, tc0226, tc0231, tc0239	
+gather_kcats/fuzzyKcatMatching.m	tc0010, tc0223, tc0224, tc0225, tc0226, tc0231, tc0239, tc0860, tc0861, tc0862, tc0863, tc0864	
 gather_kcats/getStandardKcat.m	tc0256, tc0257, tc0309, tc0310	
 deprecated/mergeDLKcatAndFuzzyKcats.m	tc0011; tc0241; tc0703 (deprecation warning)	
 deprecated/readDLKcatOutput.m	tc0724 (forwards to kcatsFromDLKcat)	
@@ -22,15 +22,15 @@ deprecated/runDLKcat.m	tc0724 (deprecation error)
 gather_kcats/assignKcatValues.m	tc0011 - we did not test all possible parameterizations here; also tc0104, tc0311
 deprecated/writeDLKcatInput.m	tc0724 (deprecation error)
 gather_kcats/getEcRxnKeys.m	tc0070, tc0076	
-gather_kcats/saveKcatSource.m	tc0071, tc0073, tc0076, tc0078	
+gather_kcats/saveKcatSource.m	tc0071, tc0073, tc0076, tc0078, tc0871	
 gather_kcats/loadKcatSource.m	tc0071, tc0072, tc0073, tc0076, tc0077, tc0078, tc0302	
 gather_kcats/kcatsFromBrenda.m	tc0074, tc0078, tc0226	
-gather_kcats/kcatsFromDLKcat.m	tc0015, tc0727 (Docker replaced by a script), tc0035, tc0037, tc0074, tc0078, tc0303, tc0304, tc0701 - the default 'via' reads data/DLKcat.tsv or goes to OKP (tc0701 stops at the missing API key)	
-gather_kcats/kcatsFromOKP.m	tc0023 (input of a job), tc0030 (fetch with a replaced webread), tc0069 (CatRange), tc0075 - reads a stored result; the submit request itself needs the OKP service	
+gather_kcats/kcatsFromDLKcat.m	tc0015, tc0727 (Docker replaced by a script), tc0035, tc0037, tc0074, tc0078, tc0303, tc0304, tc0701, tc0868, tc0869 - the default 'via' reads data/DLKcat.tsv or goes to OKP (tc0701 stops at the missing API key)	
+gather_kcats/kcatsFromOKP.m	tc0023 (input of a job), tc0030 (fetch with a replaced webread), tc0069 (CatRange), tc0075, tc0865, tc0866 - reads a stored result; the submit request itself needs the OKP service	
 gather_kcats/collectKcats.m	tc0079, tc0080, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0098, tc0300, tc0714, tc0725	
 gather_kcats/assignKcats.m	tc0079, tc0083	
-gather_kcats/updateKcatSources.m	tc0082, tc0087, tc0702 (dlkcat without data/DLKcat.tsv needs an OKP key)	
-gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0306, tc0721, tc0723	
+gather_kcats/updateKcatSources.m	tc0082, tc0087, tc0702 (dlkcat without data/DLKcat.tsv needs an OKP key), tc0871	
+gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0306, tc0721, tc0723, tc0873	
 gather_kcats/loadBrendaMeasurements.m	tc0085	
 gather_kcats/ecTreeEstimate.m	tc0084, tc0307	
 gather_kcats/kcatsFromECTree.m	tc0086, tc0087, tc0308	
@@ -38,7 +38,7 @@ gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc00
 gather_kcats/loadBrendaMeasurements.m	tc0085, tc0403	
 gather_kcats/ecTreeEstimate.m	tc0084	
 gather_kcats/kcatsFromECTree.m	tc0086, tc0087	
-gather_kcats/kcatsFromHomologs.m	tc0095, tc0096	
+gather_kcats/kcatsFromHomologs.m	tc0095, tc0096, tc0867	
 gather_kcats/extractEnzymeSubstratePairs.m	tc0096, tc0015	
 gather_kcats/convertCustomKcats.m	tc0091, tc0092, tc0094, tc0725	
 change_model/upgradeEcModel.m	tc0093, tc0094, tc0099	
@@ -98,7 +98,7 @@ model_adapter/ModelAdapter.m	Base class for adapters, not explicitly tested.
 model_adapter/ModelAdapterManager.m	tc0008, tc0067	
 model_adapter/readAdapterToml.m	tc0061, tc0062	
 model_adapter/writeAdapterToml.m	tc0063	
-model_adapter/loadAdapterParams.m	tc0064, tc0065	
+model_adapter/loadAdapterParams.m	tc0064, tc0065, tc0872, tc0873	
 model_adapter/convertAdapterToToml.m	tc0066	
 model_adapter/TomlAdapter.m	tc0066, tc0067	
 model_adapter/adapterParameters.tsv	tc0064, tc0065, tc0722	
@@ -127,3 +127,5 @@ gather_kcats/reviewKcatAssignment.m	tc0711 - the labels custom and standard are 
 change_model/setKcatForReactions.m	tc0708	
 kcat_tuning/sensitivityTuning.m	tc0713, tc0714 - the tuning status of the source	
 kcat_tuning/evotune/*	resolveTunableContext by tc0712; the tuning status that cmaesKcatTuning writes into the source has not been tested by a test case	
+gather_kcats/kcatsForReactions.m	tc0751, tc0870	
+gather_kcats/kcatSourceInputs.m	tc0871, tc0876	

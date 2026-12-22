@@ -82,7 +82,7 @@ if p.save
     end
     saveKcatSource(model, kcatList, p.saveAs, 'modelAdapter', modelAdapter, ...
         'generator', 'kcatsFromBrenda', 'parameters', parameters, ...
-        'data', brendaRelease(modelAdapter));
+        'data', brendaRelease(modelAdapter), 'inputs', kcatSourceInputs(model, {'ec'}));
     fprintf('BRENDA kcats for %d reactions written to %s\n', sum(kcatList.kcats > 0), file);
 end
 end

@@ -93,6 +93,15 @@ if ~isempty(seqs)
     [useqs, ~, seqNo] = unique(seqs, 'stable');
     queryIds = cellstr(compose('q%d', (0:numel(useqs)-1)'));
     hits = diamondHits(queryIds, useqs, sequencesFile, p.minIdentity, p.coverage, p.threads);
+    % Hit rows of each query sequence, in the order of the hit table.
+    [uquery, ~, queryNo] = unique(hits.query);
+    queryRows = containers.Map('KeyType', 'char', 'ValueType', 'any');
+    if ~isempty(uquery)
+        rowsOfQuery = accumarray(queryNo, (1:numel(queryNo))', [], @(x) {x});
+        for q = 1:numel(uquery)
+            queryRows(uquery{q}) = rowsOfQuery{q};
+        end
+    end
     % Median log10 kcat per measured sequence and substrate.
     hasSeq = ~cellfun(@isempty, measurements.seq_id) & ~cellfun(@isempty, measurements.substrate_inchikey);
     key = strcat(measurements.seq_id(hasSeq), '|', cellfun(@(s) s(1:min(25, end)), ...
@@ -104,7 +113,10 @@ if ~isempty(seqs)
     est = nan(numel(up), 1); best = nan(numel(up), 1); nHom = zeros(numel(up), 1);
     for u = 1:numel(up)
         parts = strsplit(up{u}, '|');
-        rows = find(strcmp(hits.query, parts{1}));
+        rows = [];
+        if isKey(queryRows, parts{1})
+            rows = queryRows(parts{1});
+        end
         found = zeros(0, 2);
         for r = rows(:)'
             mk = [hits.target{r} '|' parts{2}];
@@ -146,17 +158,27 @@ end
 if p.save
     parameters = struct('coverage', p.coverage, 'k', p.k, 'min_identity', p.minIdentity);
     file = saveKcatSource(model, kcatList, p.saveAs, 'modelAdapter', modelAdapter, ...
-        'generator', 'kcatsFromHomologs', 'parameters', parameters, 'data', measurements.release);
+        'generator', 'kcatsFromHomologs', 'parameters', parameters, 'data', measurements.release, ...
+        'inputs', kcatSourceInputs(model, {'enzymes', 'sequences', 'smiles'}));
     fprintf('Homolog kcats for %d reactions written to %s\n', numel(unique(kcatList.rxns)), file);
 end
 end
 
 function file = brendaFile(modelAdapter, name)
-% A file of the adapter's BRENDA folder, or of GECKO's BRENDA release.
-file = fullfile(modelAdapter.getBrendaDBFolder(), name);
-if ~isfile(file)
-    file = fullfile(fetchBrendaAsset({name}), name);
+% A file of the adapter's BRENDA folder, or of GECKO's BRENDA release. The
+% measurement table can be compressed (measurements.tsv.xz), as for
+% loadBrendaMeasurements.
+names = {name};
+if strcmp(name, 'measurements.tsv')
+    names = {'measurements.tsv.xz', name};
 end
+for n = names
+    file = fullfile(modelAdapter.getBrendaDBFolder(), n{1});
+    if isfile(file)
+        return
+    end
+end
+file = fullfile(fetchBrendaAsset({name}), name);
 end
 
 function s = readSubstrates(file)

@@ -3210,3 +3210,123 @@ function testRemovedGECKO3FunctionsNameTheirReplacement_tc0731(testCase)
         verifySubstring(testCase, err.message, cases{k, 2})
     end
 end
+
+
+function testKcatsFromOKPAssignsToPairsOfTheInput_tc0865(testCase)
+    % Ra: A + ATP -> B + ADP and Rb: ATP -> C share one enzyme. ATP and ADP
+    % are a currency pair, so the input has only A for Ra and ATP for Rb. The
+    % prediction for ATP (3.2) goes to Rb alone, the prediction for A (12.5)
+    % to Ra alone.
+    [adapter, model] = okpProject(testCase, 'fanout');
+    dataDir = fullfile(adapter.params.path, 'data');
+    writeLines(fullfile(dataDir, 'OKP_job_catapro.txt'), {'jobId: j1', 'resultOf: j1'});
+    writeLines(fullfile(dataDir, 'OKP_output_catapro.csv'), { ...
+        'kcat (1/s),Source kcat,Extra Info kcat,Protein Sequence,Substrate', ...
+        '12.5,Prediction from CataPro,,MSEQ,CCO', ...
+        '3.2,Prediction from CataPro,,MSEQ,NCCO'});
+    kcatList = kcatsFromOKP(model, 'method', 'CataPro', 'useStored', true, 'save', false, 'modelAdapter', adapter);
+    verifyEqual(testCase, kcatList.rxns, {'Ra'; 'Rb'})
+    verifyEqual(testCase, kcatList.substrates, {'metabolite a'; 'ATP'})
+    verifyEqual(testCase, kcatList.kcats, [12.5; 3.2])
+end
+
+function testKcatsFromOKPInputHasOneRowPerPair_tc0866(testCase)
+    % r1: A + B -> C and r2: A -> D with one enzyme: the pairs are (enzyme, A)
+    % twice and (enzyme, B) once, so the input has two rows, in the order of
+    % first occurrence.
+    [adapter, model] = okpProject(testCase, 'duplicate');
+    oldEnv = getenv('OKP_API_KEY');
+    cleanupEnv = onCleanup(@() setenv('OKP_API_KEY', oldEnv));
+    setenv('OKP_API_KEY', '');
+    try
+        evalc('kcatsFromOKP(model, ''method'', ''KinForm-H'', ''save'', false, ''modelAdapter'', adapter);');
+    catch
+    end
+    verifyEqual(testCase, readLines(fullfile(adapter.params.path, 'data', 'OKP.csv')), ...
+        {'Protein Sequence,Substrate'; 'MSEQ,CCO'; 'MSEQ,CCN'})
+end
+
+function testKcatsFromDLKcatDockerFailureKeepsOutput_tc0868(testCase)
+    % A failed Docker run leaves the earlier predictions in data/DLKcat.tsv as
+    % they were, and no input file behind.
+    assumeTrue(testCase, isunix && ~ismac, 'The docker script needs Linux.')
+    [adapter, model] = okpProject(testCase, 'duplicate');
+    binDir = tempname;
+    mkdir(binDir);
+    testCase.addTeardown(@() rmdir(binDir, 's'));
+    fid = fopen(fullfile(binDir, 'docker'), 'w');
+    fprintf(fid, '%s\n', '#!/bin/bash', 'if [ "$1" = "--version" ]; then exit 0; fi', 'exit 1');
+    fclose(fid);
+    system(['chmod +x "' fullfile(binDir, 'docker') '"']);
+    oldPath = getenv('PATH');
+    cleanupPath = onCleanup(@() setenv('PATH', oldPath));
+    setenv('PATH', [binDir pathsep oldPath]);
+    earlier = {'r1', 'g1', 'metabolite a', 'CCO', 'MSEQ', '5'};
+    outFile = fullfile(adapter.params.path, 'data', 'DLKcat.tsv');
+    writeLines(outFile, {strjoin(earlier, sprintf('\t'))});
+    failed = false;
+    try
+        evalc('kcatsFromDLKcat(model, ''via'', ''docker'', ''save'', false, ''modelAdapter'', adapter);');
+    catch
+        failed = true;
+    end
+    verifyTrue(testCase, failed)
+    verifyEqual(testCase, readLines(outFile), {strjoin(earlier, sprintf('\t'))})
+    verifyFalse(testCase, isfile(fullfile(adapter.params.path, 'data', 'DLKcat_input.tsv')))
+end
+
+function testKcatsFromDLKcatReadsFileWithoutHeader_tc0869(testCase)
+    % The first line is a header only when its kcat field is not a number: a
+    % file with two rows and no header gives two kcats, the same rows after a
+    % header line give the same two.
+    [adapter, model] = okpProject(testCase, 'duplicate');
+    outFile = fullfile(adapter.params.path, 'data', 'DLKcat.tsv');
+    rows = {sprintf('r1\tg1\tmetabolite a\tCCO\tMSEQ\t5'), sprintf('r2\tg1\tmetabolite a\tCCO\tMSEQ\t7')};
+    header = sprintf('rxns\tgenes\tsubstrates\tsmiles\tsequence\tkcat');
+    for lines = {rows, [{header}, rows]}
+        writeLines(outFile, lines{1});
+        [~, kcatList] = evalc('kcatsFromDLKcat(model, ''via'', ''file'', ''save'', false, ''modelAdapter'', adapter);');
+        verifyEqual(testCase, kcatList.rxns, {'r1'; 'r2'})
+        verifyEqual(testCase, kcatList.kcats, [5; 7])
+    end
+end
+
+function [adapter, model] = okpProject(testCase, kind)
+    % A project folder and a model with one enzyme (sequence MSEQ).
+    % 'fanout': Ra: A + ATP -> B + ADP and Rb: ATP -> C.
+    % 'duplicate': r1: A + B -> C and r2: A -> D.
+    adapter = ModelAdapterManager.getAdapter(fullfile(findGECKOroot, 'test', 'unit_tests', 'ecTestGEM', 'TestGEMAdapter.m'));
+    scratch = tempname;
+    mkdir(fullfile(scratch, 'data'));
+    testCase.addTeardown(@() rmdir(scratch, 's'));
+    adapter.params.path = scratch;
+    if strcmp(kind, 'fanout')
+        model.mets = {'A'; 'ATP'; 'B'; 'ADP'; 'C'};
+        model.metNames = {'metabolite a'; 'ATP'; 'metabolite b'; 'ADP'; 'metabolite c'};
+        model.metSmiles = {'CCO'; 'NCCO'; 'CCC'; 'NCCN'; 'CCCC'};
+        model.rxns = {'Ra'; 'Rb'};
+        model.S = sparse([-1 0; -1 -1; 1 0; 1 0; 0 1]);
+    else
+        model.mets = {'A'; 'B'; 'C'; 'D'};
+        model.metNames = {'metabolite a'; 'metabolite b'; 'metabolite c'; 'metabolite d'};
+        model.metSmiles = {'CCO'; 'CCN'; 'CCC'; 'CCCC'};
+        model.rxns = {'r1'; 'r2'};
+        model.S = sparse([-1 -1; -1 0; 1 0; 0 1]);
+    end
+    model.ec.rxns = model.rxns;
+    model.ec.geckoLight = false;
+    model.ec.genes = {'g1'};
+    model.ec.enzymes = {'g1'};
+    model.ec.sequence = {'MSEQ'};
+    model.ec.rxnEnzMat = sparse([1; 1]);
+end
+
+function writeLines(file, lines)
+    fid = fopen(file, 'w');
+    fprintf(fid, '%s\n', lines{:});
+    fclose(fid);
+end
+
+function lines = readLines(file)
+    lines = strsplit(strtrim(fileread(file)), newline)';
+end

@@ -350,6 +350,54 @@ function m = measurementsFor(model)
     m = struct('ec', {repelem(ecs, 2)}, 'log10kcat', v, 'kcat', 10 .^ v, 'release', 'BRENDA release test');
 end
 
+function testSourceFileRecordsTheEcNumbersItWasMadeFrom_tc0871(testCase)
+    % A source file records fingerprints of what it was computed from. When
+    % an EC number of the model changes, updateKcatSources reports the file
+    % as outdated; a file without the record is not compared.
+    [model, adapter, project] = buildProject();
+    writeMeasurements(fullfile(project, 'data', 'measurements.tsv'), measurementsFor(model));
+    kcatsFromECTree(model, 'modelAdapter', adapter);
+    file = fullfile(project, 'data', 'kcats', 'ec_tree.tsv');
+    text = fileread(file);
+    verifyNotEmpty(testCase, regexp(text, '# inputs: \{"ec":"[0-9a-f]{64}"\}', 'once'))
+    changed = model;
+    i = find(~cellfun(@isempty, model.ec.eccodes), 1);
+    changed.ec.eccodes{i} = '9.9.9.9';
+    report = updateKcatSources(model, 'dryRun', true, 'modelAdapter', adapter);
+    row = strcmp(report.source, 'ec_tree');
+    verifyEqual(testCase, report.status{row}, 'current')
+    report = updateKcatSources(changed, 'dryRun', true, 'modelAdapter', adapter);
+    verifyEqual(testCase, report.status{row}, 'outdated')
+    verifySubstring(testCase, report.note{row}, 'EC numbers')
+    fid = fopen(file, 'w');
+    fprintf(fid, '%s', regexprep(text, '# inputs:[^\n]*\n', ''));
+    fclose(fid);
+    report = updateKcatSources(changed, 'dryRun', true, 'modelAdapter', adapter);
+    verifyEqual(testCase, report.status{row}, 'current')
+    verifySubstring(testCase, report.note{row}, 'no record of its inputs')
+end
+
+function testSourceInputsLeaveOutTheStandardEnzyme_tc0876(testCase)
+    % The standard enzyme and a reaction that uses it, as getStandardKcat
+    % adds them, do not change the fingerprints of the model.
+    model = buildProject();
+    kinds = {'ec', 'enzymes', 'sequences'};
+    before = kcatSourceInputs(model, kinds);
+    model.ec.enzymes{end+1} = 'standard';
+    model.ec.sequence{end+1} = '';
+    model.ec.rxnEnzMat(:, end+1) = 0;
+    model.ec.rxns{end+1} = 'Rx';
+    model.ec.eccodes{end+1} = '';
+    model.ec.rxnEnzMat(end+1, end) = 1;
+    verifyEqual(testCase, kcatSourceInputs(model, kinds), before)
+
+    % Without SMILES, the fingerprint is the SHA-256 of an empty text
+    if isfield(model, 'metSmiles'), model = rmfield(model, 'metSmiles'); end
+    inputs = kcatSourceInputs(model, 'smiles');
+    verifyEqual(testCase, inputs.smiles, ...
+        'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
+end
+
 function [base, adapter, project] = buildProject()
     geckoPath = findGECKOroot;
     adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));

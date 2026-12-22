@@ -188,6 +188,13 @@ phylDistStruct.uniqueGenusList = unique(phylDistStruct.genus);
 phylDistStruct.genusHashMap = containers.Map(phylDistStruct.uniqueGenusList,1:length(phylDistStruct.uniqueGenusList));
 phylDistStruct.uniqueGenusIndices = cell(length(phylDistStruct.uniqueGenusList),1);
 
+%Map from the lower-case KEGG name to its first index
+phylDistStruct.nameHashMap = containers.Map('KeyType','char','ValueType','double');
+lowerNames = lower(phylDistStruct.names);
+for i = numel(lowerNames):-1:1
+    phylDistStruct.nameHashMap(lowerNames{i}) = i;
+end
+
 %Then for each genus create a list with indices to the names
 for i = 1:length(phylDistStruct.genus)
     matchInd = cell2mat(values(phylDistStruct.genusHashMap,phylDistStruct.genus(i)));
@@ -243,12 +250,11 @@ for i = 1:mM
     EC = eccodes{i};
     if ~isempty(EC)
         EC = strsplit(EC,';');
-        %Try to match direct reaction:
-        if ~isempty(substrates{i})
-            [kcats(i), kcatInfo.info,kcatInfo.stats] = iterativeMatch(EC,substrates{i},substrCoeffs{i},i,KCATcell,...
-                kcatInfo.info,kcatInfo.stats,org_name,...
-                phylDistStruct,org_index,SAcell,ECIndexIds,EcIndexIndices,kcatAggregation);
-        end
+        %Try to match direct reaction. A reaction without substrate is
+        %matched at the levels that do not use the substrate.
+        [kcats(i), kcatInfo.info,kcatInfo.stats] = iterativeMatch(EC,substrates{i},substrCoeffs{i},i,KCATcell,...
+            kcatInfo.info,kcatInfo.stats,org_name,...
+            phylDistStruct,org_index,SAcell,ECIndexIds,EcIndexIndices,kcatAggregation);
     end
 end
 
@@ -485,7 +491,7 @@ else
             indx = EC_indexes(j);
             for k = 1:length(subs)
                 if (isempty(subs{k}))
-                    break;
+                    continue;
                 end
                 %l = logical(strcmpi(model.metNames,subs{k}).*(model.S(:,i)~=0)); %I don't understand the .* (model.S(:,i)~=0) part, it shouldn't be needed?/JG;
                 if ~isempty(subs{k}) && strcmpi(subs{k},KCATcell{2}(indx))
@@ -542,7 +548,7 @@ if wild
         EC_indexes = 1:length(EC_cell);
     else %Not optimized
         for j=1:length(EC_cell)
-            if strfind(EC_cell{j},EC)==1
+            if strncmp(EC_cell{j},EC,numel(EC))
                 EC_indexes = [EC_indexes,j];
             end
         end
@@ -578,7 +584,7 @@ if substrate
         Subs_indexes = [];
         for l = 1:length(subs)
             if (isempty(subs{l}))
-                break;
+                continue;
             end
             Subs_indexes = horzcat(Subs_indexes,EC_indexes(strcmpi(subs(l),...
                 subs_cell(EC_indexes))));
@@ -595,32 +601,33 @@ if string(organism) ~= ''
 
     %If KEGG code was assigned to the organism (model) then it will look for
     %the Kcat value for the closest organism
-elseif org_index~='*' %&& org_index~=''
-    KEGG_indexes = [];temp = [];
-
-    %For relating a phyl dist between the modelled organism and the organisms
-    %on the BRENDA cell array it should search for a KEGG code for each of
-    %these
-    for j=1:length(EC_indexes)
-        %Assigns a KEGG index for those found on the KEGG struct
-        orgs_index = find(strcmpi(orgs_cell(EC_indexes(j)),phylDist.names),1);
-        if ~isempty(orgs_index)
-            KEGG_indexes = [KEGG_indexes; orgs_index];
-            temp         = [temp;EC_indexes(j)];
-            %For values related to organisms without KEGG code, then it will
-            %look for KEGG code for the first organism with the same genus
+elseif ~ischar(org_index) %a char marks a model organism that is not in the KEGG list
+    %Relating a phyl dist between the modelled organism and the organisms on
+    %the BRENDA cell array needs a KEGG index for each of these. An organism
+    %that is not in the KEGG struct gets the index of the first KEGG organism
+    %of the same genus; an organism without either is left out.
+    nRows        = numel(EC_indexes);
+    KEGG_indexes = zeros(nRows,1);
+    found        = false(nRows,1);
+    for j=1:nRows
+        org = orgs_cell{EC_indexes(j)};
+        orgLower = lower(org);
+        if isKey(phylDist.nameHashMap,orgLower)
+            KEGG_indexes(j) = phylDist.nameHashMap(orgLower);
+            found(j)        = true;
         else
-            org = orgs_cell{EC_indexes(j)};
             orgGenus = lower(regexprep(org,'\s.*',''));
-            if isKey(phylDist.genusHashMap,orgGenus) %annoyingly, this seems to be needed
-                matchInd = cell2mat(values(phylDist.genusHashMap,{orgGenus}));
+            if isKey(phylDist.genusHashMap,orgGenus)
+                matchInd = phylDist.genusHashMap(orgGenus);
                 matches = phylDist.uniqueGenusIndices{matchInd};
-                k = matches(1);
-                KEGG_indexes = [KEGG_indexes;k];
-                temp         = [temp;EC_indexes(j)];
+                KEGG_indexes(j) = matches(1);
+                found(j)        = true;
             end
         end
     end
+    temp         = EC_indexes(found);
+    temp         = temp(:);
+    KEGG_indexes = KEGG_indexes(found);
     %Update the EC_indexes cell array
     EC_indexes = temp;
     %Looks for the taxonomically closest organism and saves the index of
@@ -637,8 +644,10 @@ org_index      = find(strcmpi(org_name,names));
 if numel(org_index)>1
     org_index = org_index(1);
 elseif isempty(org_index)
-    org_name    = regexprep(org_name,'\s.*','');
-    org_index   = find(strcmpi(org_name,names));
+    %Closest organism of the same genus: the first KEGG organism whose genus
+    %is the genus of the model organism
+    org_genus   = regexprep(org_name,'\s.*','');
+    org_index   = find(strcmpi(org_genus,regexprep(names,'\s.*','')));
     if numel(org_index)>1
         org_index = org_index(1);
     elseif isempty(org_index)

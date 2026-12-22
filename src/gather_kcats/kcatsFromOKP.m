@@ -7,10 +7,13 @@ function [kcatList, done] = kcatsFromOKP(model, varargin)
 % can be called repeatedly:
 %
 % - without a job for this method, it writes the input of the job
-%   (data/OKP.csv: protein sequences and single-substrate SMILES) and
+%   (data/OKP.csv: one row per protein sequence and single-substrate SMILES
+%   of the enzyme-substrate pairs of extractEnzymeSubstratePairs) and
 %   submits it;
 % - with a job, it fetches the result. When the job is done the file is
-%   written; otherwise it reports the job's status and writes nothing.
+%   written, with each prediction assigned to the reactions that have the
+%   enzyme-substrate pair of the input; otherwise it reports the job's
+%   status and writes nothing.
 %
 % The job of a method is kept in data/OKP_job_<method>.txt and its result
 % in data/OKP_output_<method>.csv. The job file records which job the stored
@@ -194,7 +197,8 @@ if p.save
         kcatList.detail(has) = cellstr("similarity=" + string(kcatList.similarity(has)));
     end
     saveKcatSource(model, kcatList, name, 'modelAdapter', modelAdapter, ...
-        'generator', 'kcatsFromOKP', 'parameters', parameters, 'data', ['OKP job ' job.jobId]);
+        'generator', 'kcatsFromOKP', 'parameters', parameters, 'data', ['OKP job ' job.jobId], ...
+        'inputs', kcatSourceInputs(model, {'enzymes', 'sequences', 'smiles'}));
     fprintf('OKP (%s) kcats for %d reactions written to %s\n', method, ...
         numel(unique(kcatList.rxns(kcatList.kcats > 0))), file);
 end
@@ -443,10 +447,8 @@ end
 end
 
 function writeOpenKineticsPredictorInput(model, varargin)
-% Writes data/OKP.csv, the input of a job: protein sequences and
+% Writes data/OKP.csv, the input of a job: one row per protein sequence and
 % single-substrate SMILES.
-[geckoPath, ~] = findGECKOroot();
-
 %% Parse inputs
 p = parseRAVENargs(varargin, { ...
     'ecRxns',         []; ...
@@ -490,87 +492,14 @@ if ~overwrite && exist(filename,'file')
     error('%s already exists. Set overwrite=true to replace it.', filename)
 end
 
-%% Map ec.rxns to model.rxns
-if model.ec.geckoLight
-   origRxns = extractAfter(model.ec.rxns, 4);
-else
-   origRxns = model.ec.rxns;
-end
-
-ecRxnsIdx = find(ecRxns);
-[found, origRxnIdxs] = ismember(origRxns(ecRxnsIdx), model.rxns);
-if ~all(found)
-    error('Not all reactions in model.ec.rxns found in model.rxns')
-end
-
-%% Build reduced stoichiometric matrix (ignore certain metabolites)
-% Load metabolites to ignore (reuses DLKcat files)
-if exist(fullfile(params.path,'data','DLKcatIgnoreMets.tsv'),'file')
-    ignoreFile = fullfile(params.path,'data','DLKcatIgnoreMets.tsv');
-else
-    ignoreFile = fullfile(geckoPath,'databases','DLKcatIgnoreMets.tsv');
-end
-fID = fopen(ignoreFile);
-fileData = textscan(fID,'%s %s','delimiter','\t');
-fclose(fID);
-[ignoreMets, ignoreSmiles] = deal(fileData{[1,2]});
-
-% Normalize metabolite names (remove special characters, lowercase)
-metsNorm        = lower(regexprep(model.metNames,'[^0-9a-zA-Z]+',''));
-ignoreMetsNorm  = lower(regexprep(ignoreMets,'[^0-9a-zA-Z]+',''));
-ignoreSmiles(cellfun(@isempty,ignoreSmiles)) = [];
-
-% Mark metabolites to ignore
-ignoreMetsIdx = ismember(metsNorm, ignoreMetsNorm);
-if isfield(model,'metSmiles')
-    ignoreMetsIdx = ignoreMetsIdx | ismember(model.metSmiles, ignoreSmiles);
-end
-ignoreMetsIdx = ignoreMetsIdx | startsWith(model.mets,'prot_');
-
-reducedS = model.S;
-reducedS(ignoreMetsIdx,:) = 0;
-
-%% Remove currency metabolite pairs (reuses DLKcat files)
-if exist(fullfile(params.path,'data','DLKcatCurrencyMets.tsv'),'file')
-    currencyFile = fullfile(params.path,'data','DLKcatCurrencyMets.tsv');
-else
-    currencyFile = fullfile(geckoPath,'databases','DLKcatCurrencyMets.tsv');
-end
-fID = fopen(currencyFile);
-fileData = textscan(fID,'%s %s','delimiter','\t');
-fclose(fID);
-[currencyMets(:,1), currencyMets(:,2)] = deal(fileData{[1,2]});
-currencyMets = lower(regexprep(currencyMets,'[^0-9a-zA-Z]+',''));
-for i=1:size(currencyMets,1)
-    subs = strcmp(currencyMets(i,1),metsNorm);
-    prod = strcmp(currencyMets(i,2),metsNorm);
-    [~,subsRxns]=find(reducedS(subs,:));
-    [~,prodRxns]=find(reducedS(prod,:));
-    pairRxns = intersect(subsRxns,prodRxns);
-    tempRedS=reducedS;
-    tempRedS([find(subs);find(prod)],pairRxns) = 0;
-    % Do not remove currency mets if no substrate remains
-    rxnsWithRemainingSubstrates = any(tempRedS(:,pairRxns) < 0,1);
-    reducedS([find(subs);find(prod)],intersect(pairRxns,pairRxns(rxnsWithRemainingSubstrates))) = 0;
-end
-
-
-%% Extract substrates for selected reactions only
-clearedS = reducedS(:, origRxnIdxs);
-
-% Find all substrates (negative stoichiometry)
-[substrateIdxs, reactionIdxs] = find(clearedS < 0);
-
-% Find proteins catalyzing each reaction. reactionIdxs indexes clearedS's
-% columns, i.e. positions within the requested ecRxnsIdx subset -- map back
-% through ecRxnsIdx to the absolute model.ec.rxnEnzMat row before indexing it.
-[proteinIdxs, rxnEnzIdxs] = find(model.ec.rxnEnzMat(ecRxnsIdx(reactionIdxs),:)');
+%% Enzyme-substrate pairs of the selected reactions, without the ignored and
+% currency metabolites (the same pairs as for DLKcat)
+pairs = extractEnzymeSubstratePairs(model, 'ecRxns', ecRxns, 'modelAdapter', modelAdapter);
 
 %% Build output: sequence and SMILES
-sequences = model.ec.sequence(proteinIdxs);
-
+sequences = model.ec.sequence(pairs.protein);
 if isfield(model,'metSmiles')
-    smiles = model.metSmiles(substrateIdxs(rxnEnzIdxs));
+    smiles = model.metSmiles(pairs.met);
 else
     smiles = cell(size(sequences));
 end
@@ -585,6 +514,11 @@ end
 
 sequences = sequences(valid);
 smiles = smiles(valid);
+
+%% One row per sequence and SMILES, in the order of first occurrence
+[~, first] = unique(strcat(sequences(:), {char(9)}, smiles(:)), 'stable');
+sequences = sequences(first);
+smiles = smiles(first);
 
 %% Write output file
 % Sequence and SMILES
@@ -674,19 +608,23 @@ if ~isfield(model,'metSmiles')
     error('model.metSmiles is required to map SMILES back to metabolites.')
 end
 
-%% Build ec.rxns -> model.rxns index mapping (inverse of the mapping done
-%  in writeOpenKineticsPredictorInput)
-if model.ec.geckoLight
-    origRxns = extractAfter(model.ec.rxns, 4);
-else
-    origRxns = model.ec.rxns;
-end
-[foundEcRxn, ecRxnToModelRxn] = ismember(origRxns, model.rxns);
-if ~all(foundEcRxn)
-    error('Not all entries in model.ec.rxns could be matched to model.rxns.')
+%% Resolve each row to the reactions in which its (enzyme sequence, SMILES)
+% pair was in the input: the pairs of all reactions, without the ignored and
+% currency metabolites
+pairs = extractEnzymeSubstratePairs(model, 'modelAdapter', p.modelAdapter);
+pairSequences = model.ec.sequence(pairs.protein);
+pairSmiles    = model.metSmiles(pairs.met);
+inInput       = ~cellfun(@isempty, pairSequences) & ~cellfun(@isempty, pairSmiles);
+pairIdx       = find(inInput);
+keyMap = containers.Map('KeyType', 'char', 'ValueType', 'any');
+if ~isempty(pairIdx)
+    [pairKeys, ~, keyNo] = unique(strcat(pairSequences(pairIdx), {char(9)}, pairSmiles(pairIdx)));
+    pairsOfKey = accumarray(keyNo, pairIdx, [], @(x) {x});
+    for k = 1:numel(pairKeys)
+        keyMap(pairKeys{k}) = pairsOfKey{k};
+    end
 end
 
-%% Resolve each row to matching ec.rxns indices
 rxnsOut       = cell(0,1);
 genesOut      = cell(0,1);
 substratesOut = cell(0,1);
@@ -696,67 +634,27 @@ similarityOut = zeros(0,1);
 unmatched     = 0;
 
 for i = 1:numel(sequences)
-    % Map protein sequence -> ec.genes indices (columns of rxnEnzMat)
-    proteinIdxs = find(strcmp(model.ec.sequence, sequences{i}));
-    % Map SMILES -> metabolite indices (rows of model.S)
-    metIdxs = find(strcmp(model.metSmiles, smiles{i}));
-
-    if isempty(proteinIdxs) || isempty(metIdxs)
+    key = [sequences{i} char(9) smiles{i}];
+    if ~isKey(keyMap, key)
         unmatched = unmatched + 1;
         continue
     end
+    % The first enzyme and substrate of each reaction, in the order of the pairs
+    candidates = keyMap(key);
+    [~, firstOfRxn] = unique(pairs.ecRxn(candidates), 'stable');
+    candidates = candidates(firstOfRxn);
 
-    % model.rxns columns where any of these mets are substrates (S < 0)
-    modelRxnsUsingSub = any(model.S(metIdxs, :) < 0, 1);
-
-    % Lift to ec.rxns: does the underlying model.rxn consume this metabolite?
-    ecRxnUsesSub = modelRxnsUsingSub(ecRxnToModelRxn).';
-
-    % ec.rxns catalyzed by any of these protein(s)
-    ecRxnCatalyzed = any(model.ec.rxnEnzMat(:, proteinIdxs) ~= 0, 2);
-
-    candidateEcRxns = find(ecRxnUsesSub & ecRxnCatalyzed);
-
-    if isempty(candidateEcRxns)
-        unmatched = unmatched + 1;
-        continue
-    end
-
-    for k = 1:numel(candidateEcRxns)
-        ecIdx = candidateEcRxns(k);
-
-        % Pick the gene whose protein both matches this sequence and
-        % catalyzes this ec.rxn
-        catalysts       = find(model.ec.rxnEnzMat(ecIdx, :) ~= 0);
-        matchingProtein = intersect(proteinIdxs, catalysts, 'stable');
-        if ~isempty(matchingProtein)
-            geneName = model.ec.genes{matchingProtein(1)};
-        else
-            geneName = '';
-        end
-
-        % Pick a metabolite name whose SMILES matches and that is a
-        % substrate of the underlying model.rxn
-        origRxnIdx       = ecRxnToModelRxn(ecIdx);
-        metIsSub         = model.S(metIdxs, origRxnIdx) < 0;
-        substrateMetIdxs = metIdxs(metIsSub);
-        if ~isempty(substrateMetIdxs)
-            subName = model.metNames{substrateMetIdxs(1)};
-        else
-            subName = '';
-        end
-
-        rxnsOut{end+1,1}       = model.ec.rxns{ecIdx};
-        genesOut{end+1,1}      = geneName;
-        substratesOut{end+1,1} = subName;
-        kcatsOut(end+1,1)      = kcats(i);
-        sourceOut{end+1,1}     = sourceKcatCol{i};
-        similarityOut(end+1,1) = similarity(i);
-    end
+    n = numel(candidates);
+    rxnsOut(end+1:end+n,1)       = model.ec.rxns(pairs.ecRxn(candidates));
+    genesOut(end+1:end+n,1)      = model.ec.genes(pairs.protein(candidates));
+    substratesOut(end+1:end+n,1) = model.metNames(pairs.met(candidates));
+    kcatsOut(end+1:end+n,1)      = kcats(i);
+    sourceOut(end+1:end+n,1)     = sourceKcatCol(i);
+    similarityOut(end+1:end+n,1) = similarity(i);
 end
 
 if unmatched > 0
-    warning('%d of %d OKP entries could not be matched to an ec.rxn (protein sequence and/or SMILES not found in model, or no enzyme+substrate pair matches).', ...
+    warning('%d of %d OKP entries could not be matched to an ec.rxn (no enzyme and substrate of the input has this protein sequence and SMILES).', ...
         unmatched, numel(sequences));
 end
 
