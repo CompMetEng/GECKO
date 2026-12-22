@@ -11,6 +11,11 @@ classdef GECKOInstaller
             paths = GECKOInstaller.GetFilteredSubPaths(sourceDir, GECKOInstaller.FILE_FILTER);
 
             GECKOInstaller.checkRAVENversion('3.0.0'); % Minimum RAVEN version
+            % checkRaven adds RAVEN to the path, downloads the binaries that are
+            % missing (HiGHS, libSBML) and tests model import and the solvers.
+            if exist('checkRaven','file') == 2
+                checkRaven;
+            end
             GECKOInstaller.checkRAVENorder(); % RAVEN 3 before RAVEN 2 on the path
             GECKOInstaller.checkRAVENExperiments(); % loadExperimentData and related functions of RAVEN
 

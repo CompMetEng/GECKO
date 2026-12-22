@@ -52,7 +52,8 @@ jobs:
             import matlab.unittest.TestRunner
             import matlab.unittest.plugins.XMLPlugin
             cd(fullfile(root, 'test', 'unit_tests'));
-            suite = testsuite('geckoCoreFunctionTests');
+            files = dir('*Tests.m');
+            suite = testsuite({files.name});
             runner = TestRunner.withTextOutput('OutputDetail', ...
                 matlab.unittest.Verbosity.Detailed);
             runner.addPlugin(XMLPlugin.producingJUnitFormat( ...
