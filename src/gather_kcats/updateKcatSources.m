@@ -14,7 +14,11 @@ function report = updateKcatSources(model, varargin)
 % - brenda and ec_tree are made again; dlkcat reads data/DLKcat.tsv if it
 %   exists and otherwise predicts with the DLKcat method of
 %   OpenKineticsPredictor (see kcatsFromDLKcat); okp_<method> and dlkcat
-%   submit or fetch a job, and report it as pending while the job runs;
+%   submit or fetch a job, and report it as pending while the job runs. The
+%   file of a job that was submitted for other enzymes, sequences or SMILES
+%   stays outdated, and the note gives the call that submits a new job; no
+%   new job is submitted for a method that has one, as a key has a daily
+%   quota;
 % - custom.tsv and other files it cannot gather are left as they are.
 %
 % Requirements are checked first: an OpenKineticsPredictor API key for
@@ -133,16 +137,14 @@ disp(report)
         if isfield(meta, 'inputs') && ~isempty(meta.inputs)
             % What the file was computed from, as far as it records it
             recordedInputs = jsondecode(meta.inputs);
-            labels = struct('ec', 'EC numbers', 'enzymes', 'enzymes', 'sequences', 'sequences', 'smiles', 'SMILES');
-            keys = intersect(fieldnames(recordedInputs), fieldnames(labels), 'stable');
-            current = kcatSourceInputs(model, keys);
-            for i = 1:numel(keys)
-                if ~strcmp(recordedInputs.(keys{i}), current.(keys{i}))
-                    st = 'outdated';
-                    nt = sprintf('%s of the model differ from those of the file', labels.(keys{i}));
-                    return
-                end
+            changed = changedInput(model, recordedInputs);
+            if ~isempty(changed)
+                st = 'outdated';
+                nt = sprintf('%s of the model differ from those of the file', changed);
+                return
             end
+        elseif startsWith(name, 'okp_')
+            nt = 'no record of its inputs; a new job (''resubmit'', true) records them';
         elseif ~strcmp(name, 'dlkcat')
             nt = 'no record of its inputs; delete the file to gather it again';
         end
@@ -181,6 +183,8 @@ try
         [~, done] = kcatsFromDLKcat(model, 'modelAdapter', modelAdapter);
         if ~done
             st = 'pending'; nt = 'OKP job for DLKcat still running; call again later';
+        else
+            [st, nt] = gatheredOkp(model, name, 'DLKcat', modelAdapter);
         end
     else % okp_<method>
         method = okpMethod(name);
@@ -188,10 +192,43 @@ try
         [~, done] = kcatsFromOKP(model, 'method', method, 'saveAs', name, 'modelAdapter', modelAdapter);
         if ~done
             st = 'pending'; nt = sprintf('OKP job for %s still running; call again later', method);
+        else
+            [st, nt] = gatheredOkp(model, name, method, modelAdapter);
         end
     end
 catch err
     st = 'failed'; nt = err.message;
+end
+end
+
+function [st, nt] = gatheredOkp(model, name, method, modelAdapter)
+% Status of a file made from an OKP job: outdated when the model has changed
+% since the job was submitted.
+st = 'gathered'; nt = '';
+meta = readHeaderLines(fullfile(modelAdapter.params.path, 'data', 'kcats', [name '.tsv']));
+if ~isfield(meta, 'inputs') || isempty(meta.inputs)
+    return
+end
+changed = changedInput(model, jsondecode(meta.inputs));
+if ~isempty(changed)
+    st = 'outdated';
+    nt = sprintf(['%s of the model differ from those of the OKP job; submit a new job with ' ...
+        'kcatsFromOKP(model, ''method'', ''%s'', ''saveAs'', ''%s'', ''resubmit'', true)'], changed, method, name);
+end
+end
+
+function changed = changedInput(model, recorded)
+% The first kind of recorded input that differs from the model, as the notes
+% name it; empty when none does.
+labels = struct('ec', 'EC numbers', 'enzymes', 'enzymes', 'sequences', 'sequences', 'smiles', 'SMILES');
+keys = intersect(fieldnames(recorded), fieldnames(labels), 'stable');
+current = kcatSourceInputs(model, keys);
+changed = '';
+for i = 1:numel(keys)
+    if ~strcmp(recorded.(keys{i}), current.(keys{i}))
+        changed = labels.(keys{i});
+        return
+    end
 end
 end
 

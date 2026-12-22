@@ -168,6 +168,56 @@ function testKcatsFromOKPStored_tc0075(testCase)
         'modelAdapter', adapter), 'kcatsFromOKP:arguments')
 end
 
+function testOkpFileRecordsTheModelOfItsJob_tc1040(testCase)
+    % The file of an OKP job records the model the job was submitted for:
+    % updateKcatSources fetches the result for a model that has changed since
+    % and still reports the file as outdated. A job file without the record
+    % gives a source file without it. The API is replaced by a webread on the
+    % path, so no request leaves the machine.
+    oldEnv = getenv('OKP_API_KEY');
+    cleanupEnv = onCleanup(@() setenv('OKP_API_KEY', oldEnv));
+    setenv('OKP_API_KEY', 'ak_test');
+    stubDir = tempname;
+    mkdir(stubDir);
+    writeLines(fullfile(stubDir, 'webread.m'), {'function out = webread(url, varargin)', ...
+        'if contains(url, ''/status/'')', '    out = struct(''status'', ''completed'');', 'else', ...
+        ['    out = sprintf(''kcat (1/s),Source kcat,Extra Info kcat,Protein Sequence,Substrate\n' ...
+         '12.5,Prediction from KinForm-H,,MRAL,C(C1C)O\n'');'], 'end', 'end'});
+    addpath(stubDir, '-begin');
+    cleanupStub = onCleanup(@() rmpath(stubDir));
+
+    [full, ~, adapter] = buildKcatModels();
+    full.metSmiles = repmat({''}, numel(full.mets), 1);
+    full.metSmiles(strcmp(full.mets, 'm1c')) = {'C(C1C)O'};
+    project = tempname;
+    copyfile(fullfile(adapter.params.path, 'data'), fullfile(project, 'data'));
+    adapter.params.path = project;
+    adapter.params.kcat_assignment = struct('preset', 'okp');
+    jobFile = fullfile(project, 'data', 'OKP_job_kinform_h.txt');
+    job = {'jobId: job1', 'method: KinForm-H', ...
+        ['inputs: ' jsonencode(kcatSourceInputs(full, {'enzymes', 'sequences', 'smiles'}))]};
+    writeLines(jobFile, job);
+    report = updateKcatSources(full, 'modelAdapter', adapter);
+    row = strcmp(report.source, 'okp_kinform_h');
+    verifyEqual(testCase, report.status{row}, 'gathered')
+    report = updateKcatSources(full, 'dryRun', true, 'modelAdapter', adapter);
+    verifyEqual(testCase, report.status{row}, 'current')
+    changed = full;
+    changed.ec.sequence{find(~strcmp(full.ec.sequence, 'MRAL'), 1)} = 'MKV';
+    for k = 1:2
+        report = updateKcatSources(changed, 'modelAdapter', adapter);
+        verifyEqual(testCase, report.status{row}, 'outdated')
+        verifySubstring(testCase, report.note{row}, 'sequences of the model differ from those of the OKP job')
+    end
+    verifySubstring(testCase, fileread(jobFile), 'inputs: {')
+
+    writeLines(jobFile, job(1:2));
+    kcatsFromOKP(changed, 'method', 'KinForm-H', 'modelAdapter', adapter);
+    report = updateKcatSources(changed, 'dryRun', true, 'modelAdapter', adapter);
+    verifyEqual(testCase, report.status{row}, 'current')
+    verifySubstring(testCase, report.note{row}, 'a new job')
+end
+
 function testGuardsNumbersAndJson_tc0078(testCase)
     [full, ~, adapter] = buildKcatModels();
     project = tempname;
