@@ -56,11 +56,14 @@ function fseof = ecFSEOF(model,prodTargetRxn,csRxn,varargin)
 % included when it has a gene rule, as its flux follows the enforced
 % production by definition. The reactions that draw enzyme usage
 % (usage_prot_*) take part in the classification and are not reported.
-% Gene essentiality is tested by blocking the usage reactions of the enzymes of
-% a gene (usage_prot_*). A light ecModel has none, so there ecFSEOF gives a
-% warning, the essentiality of all genes is left empty and a gene with several
-% actions is knocked out (KO) when it has no OE. geckopy's ec_fseof does the
-% same.
+% Gene essentiality is tested by knocking out the gene: the reactions whose
+% gene rule is false without the gene (also the usage reactions, usage_prot_*,
+% of an enzyme with that one gene) are blocked, and the gene is essential when
+% the growth is then below 1e-8 or the model is infeasible. An enzyme with
+% several genes (an entry such as 'G1;G2' in model.ec.genes, one UniProt
+% accession) keeps its usage reaction, which has the rule 'G1 or G2', when
+% one gene is knocked out. A light ecModel has no usage reactions: the
+% reactions with the rule that is false are blocked there too.
 % A reaction is over expressed (OE) when its flux increases with production,
 % knocked out (KO) when it decreases and is at most 1e-8 at the last step,
 % and knocked down (KD) when it decreases otherwise.
@@ -235,25 +238,20 @@ rxnGeneM          = rxnGeneM(:,sum(rxnGeneM,1) > 0);
 target_type_genes = cell(size(genes));
 essentiality      = cell(size(genes));
 
-% Validate for gene essentiality. A light ecModel has no usage reactions to block.
-if model.ec.geckoLight && ~isempty(genes)
-    warning('ecFSEOF:noEssentiality', ['The ecModel is a light model, which has no enzyme usage reactions: ' ...
-        'the essentiality of the genes is not determined and left empty.'])
-end
+% Validate for gene essentiality
 PB = progressReport(numel(genes), 'Checking for gene essentiality');
 for i = 1:numel(genes)
     PB.count;
 
-    if ~model.ec.geckoLight
-        % Block protein usage to KO al the reactions associated to it.
-        usage_rxn_idx = strcmpi(model.ec.genes, genes{i});
-        usage_rxn = strcat('usage_prot_', model.ec.enzymes(usage_rxn_idx));
-        tempModel = setParam(model, 'eq', usage_rxn, 0);
-        solKO     = solveLP(tempModel);
-        % Check if no feasible solution was found
-        if solKO.stat == -1 || solKO.x(bioRxnIdx) < 1e-8
-            essentiality(i) = {'essential'};
-        end
+    % Knock out the gene: the reactions whose rule is false without it are blocked
+    tempModel = removeGenes(model, genes(i), false, false, false);
+    solKO     = solveLP(tempModel);
+    % The knock-out sets both bounds of a blocked reaction to 0. A reaction with a
+    % required flux, such as the production target, cannot be blocked
+    blocksRequired = any(model.lb > 0 & tempModel.ub == 0);
+    % Check if no feasible solution was found
+    if blocksRequired || solKO.stat == -1 || solKO.x(bioRxnIdx) < 1e-8
+        essentiality(i) = {'essential'};
     end
 
     % Since a gene can be involved in multiple reactions, multiple

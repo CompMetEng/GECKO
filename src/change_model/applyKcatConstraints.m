@@ -156,11 +156,9 @@ if ~model.ec.geckoLight
         [~,newKcats(:,1)] = ismember(model.ec.rxns(newKcats(:,1)),model.rxns);
         [~,newKcats(:,2)] = ismember(strcat('prot_',model.ec.enzymes(newKcats(:,2))),model.mets);
         linearIndices     = sub2ind(size(model.S),newKcats(:,2),newKcats(:,1));
-        %Two enzyme rows can map to the same prot_<accession> metabolite (distinct
-        %genes sharing one UniProt entry), giving a repeated linear index here. A
-        %plain indexed assignment on a repeated index keeps only the last value
-        %written, silently dropping the other enzyme's contribution instead of
-        %adding it, so accumulate per unique index instead.
+        %Add the values that map to one index, so that two columns for one
+        %accession (a model that mergeSharedEnzymes has not merged) give the sum
+        %and not the last value.
         [uniqueIndices,~,linearIndicesToUnique] = unique(linearIndices);
         summedValues = accumarray(linearIndicesToUnique,-newKcats(:,4));
         model.S(uniqueIndices) = summedValues; %Substrate = negative

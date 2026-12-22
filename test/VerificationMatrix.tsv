@@ -132,3 +132,23 @@ kcat_tuning/sensitivityTuning.m	tc0713, tc0714 - the tuning status of the source
 kcat_tuning/evotune/*	resolveTunableContext by tc0712; the tuning status that cmaesKcatTuning writes into the source has not been tested by a test case	
 gather_kcats/kcatsForReactions.m	tc0751, tc0870	
 gather_kcats/kcatSourceInputs.m	tc0871, tc0876	
+change_model/makeEcModel.m	tc1010, tc1026, tc1027, tc1028, tc1029, tc1030, tc1032 - one enzyme per UniProt accession	
+change_model/mergeSharedEnzymes.m	tc1022, tc1023, tc1024, tc1025, tc1026, tc1034, tc1037, tc1038	
+change_model/splitEcGenes.m	tc1013, tc1019, tc1031, tc1033 - used by the functions that read the genes of an enzyme	
+change_model/gprToDnf.m	tc0210, tc1033	
+change_model/getLightIsozymes.m	tc1033, tc1035, tc1036, tc1037 - used by getSubsetEcModel and mergeSharedEnzymes	
+change_model/getSubsetEcModel.m	tc1013, tc1033, tc1035, tc1036	
+change_model/addNewRxnsToEC.m	tc1019, tc1020, tc1030	
+change_model/applyComplexData.m	tc1018	
+change_model/getReactionsFromEnzyme.m	tc1015	
+change_model/applyKcatConstraints.m	tc1011, tc1018, tc1032	
+change_model/upgradeEcModel.m	tc1022	
+enzyme_usage/getEnzymeUsage.m	tc1016	
+limit_proteins/fillEnzConcs.m	tc1012	
+limit_proteins/constrainEnzConcs.m	tc1012, tc1017	
+limit_proteins/getIsozymeCoverage.m	tc1017	
+limit_proteins/zeroUnmeasuredIsozymes.m	tc1017	
+flux_analysis/ecFSEOF.m	tc0966, tc1014, tc1039	
+get_enzyme_data/getECfromDatabase.m	tc1031	
+io/loadEcModel.m	tc1021, tc1025	
+io/saveEcModel.m	tc1021, tc1025	

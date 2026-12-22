@@ -15,6 +15,10 @@ function saveEcModel(ecModel,varargin)
 % metaData description into ecModel.annotation.note, so a note counts as the
 % description of the model, as does ecModel.annotation.description.
 %
+% An ecModel with repeated UniProt accessions in model.ec.enzymes is passed
+% through mergeSharedEnzymes before it is written; the model of the caller is
+% not changed.
+%
 % The ecModel is saved to the ecModel-specific models/ subfolder. For
 % saving to other locations, writeYAMLmodel or exportModel are more
 % suitable.
@@ -88,6 +92,7 @@ switch filename(end-3:end)
         fclose(fout);
         delete(backup);
     otherwise % Assume YAML
+        ecModel = mergeSharedEnzymes(ecModel);
         % The ecModel format the file follows (as project_format in
         % model_adapter.toml) and the release that wrote it.
         ecModel.annotation.gecko_format = '4';

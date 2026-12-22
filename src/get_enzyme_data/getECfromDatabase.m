@@ -37,6 +37,12 @@ function model = getECfromDatabase(model, varargin)
 % model : struct
 %     ecModel with populated model.ec.eccodes.
 %
+% Notes
+% -----
+% The EC numbers of an enzyme are looked up with all the genes of its entry in
+% model.ec.genes (for example 'G1;G2'), and every distinct EC number is
+% listed once.
+%
 % Examples
 % --------
 %     % optional arguments may be given positionally or as name-value pairs:
@@ -73,8 +79,12 @@ if islogical(ecRxns) && isempty(ecRxns)
 end
 
 rxnEnzMat = model.ec.rxnEnzMat;
-genes = modelAdapter.getUniprotCompatibleGenes(model.ec.genes);
-keggGenes = modelAdapter.getKeggCompatibleGenes(model.ec.genes);
+% An enzyme with several genes (an entry such as 'G1;G2') is looked up with
+% all of its genes
+[ecGenes,ecGenesEnz] = splitEcGenes(model.ec.genes);
+genes = modelAdapter.getUniprotCompatibleGenes(ecGenes);
+keggGenes = modelAdapter.getKeggCompatibleGenes(ecGenes);
+genesOfEnz = accumarray(ecGenesEnz,(1:numel(ecGenesEnz)).',[numel(model.ec.genes) 1],@(x) {x});
 
 data    = loadDatabases('both', modelAdapter);
 uniprot = data.uniprot;
@@ -125,8 +135,9 @@ end
 PB = progressReport(numel(selectedIdx), 'Assigning EC numbers from database');
 for i = selectedIdx.'
     PB.count;
-    gns = genes(rxnEnzMat(i,:).');
-    keggGns = keggGenes(rxnEnzMat(i,:).');
+    geneRows = vertcat(genesOfEnz{find(rxnEnzMat(i,:))});
+    gns = genes(geneRows);
+    keggGns = keggGenes(geneRows);
     if ~isempty(gns)
         %Find match in Uniprot:
         [new_EC,multGenes] = findECInDB(gns,DBecNumUniprot,DBMWUniprot,geneIndexUniprot,geneHashMapUniprot);

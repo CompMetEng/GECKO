@@ -7,7 +7,8 @@ end
 
 function testGetECfromDatabaseTwoGenesOfOneEntryBothFindIt_tc0830(testCase)
     % uniprotConversion.tsv maps G4 and G5 to the entry P4, which has EC
-    % 1.1.2.1. Both reactions get it.
+    % 1.1.2.1. The accession is one enzyme with the genes G4;G5, and both
+    % reactions get the EC number.
     files = {'uniprot.tsv', sprintf('Entry\tGene Names\tEC number\tMass\tSequence\nP4\tG4\t1.1.2.1\t40000\tMDFM\n'); ...
              'kegg.tsv', sprintf('PX,GX,GX,,1000,"",M\n'); ...
              'uniprotConversion.tsv', sprintf('genes\tgeneUniProtID\nG4\tP4\nG5\tP4\n')};
@@ -15,9 +16,9 @@ function testGetECfromDatabaseTwoGenesOfOneEntryBothFindIt_tc0830(testCase)
     model.genes = {'G4';'G5'};
     model.ec.geckoLight = false;
     model.ec.rxns = {'R3';'R5'};
-    model.ec.genes = {'G4';'G5'};
-    model.ec.enzymes = {'P4';'P4'};
-    model.ec.rxnEnzMat = eye(2);
+    model.ec.genes = {'G4;G5'};
+    model.ec.enzymes = {'P4'};
+    model.ec.rxnEnzMat = [1; 1];
     model.ec.eccodes = {'';''};
     model = getECfromDatabase(model,'modelAdapter',adapter,'action','ignore');
     verifyEqual(testCase, model.ec.eccodes, {'1.1.2.1';'1.1.2.1'})
