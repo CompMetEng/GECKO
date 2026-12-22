@@ -15,9 +15,9 @@ function [model, invalidEC, invalidECpos] = getECfromGEM(model, varargin)
 % --------------------
 % ecRxns : logical
 %     of length model.ec.rxns that specifies for which reactions the
-%     existing model.ec.eccodes entry should be kept and not modified by
-%     this function (by default all model.ec.eccodes entries are populated
-%     by this function).
+%     model.ec.eccodes entry is populated by this function. Entries that
+%     are indicated by false are kept and not modified (by default all
+%     model.ec.eccodes entries are populated by this function).
 %
 % Returns
 % -------

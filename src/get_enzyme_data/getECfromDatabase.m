@@ -74,6 +74,7 @@ end
 
 rxnEnzMat = model.ec.rxnEnzMat;
 genes = modelAdapter.getUniprotCompatibleGenes(model.ec.genes);
+keggGenes = modelAdapter.getKeggCompatibleGenes(model.ec.genes);
 
 data    = loadDatabases('both', modelAdapter);
 uniprot = data.uniprot;
@@ -82,10 +83,19 @@ kegg    = data.kegg;
 modelGenes = modelAdapter.getUniprotIDsFromTable(model.genes);
 DBgenesUniprot  = data.uniprot.genes;
 if ~isequal(modelGenes,model.genes)
+    % Each kept entry is named by all the model genes that the table maps
+    % to it, one per column, so that several genes can share one entry.
     [Lia,Locb] = ismember(modelGenes,uniprot.ID);
-    DBgenesUniprot(Locb(Lia)) = model.genes(Lia);
     keepEntry = unique(Locb(Lia));
-    DBgenesUniprot = DBgenesUniprot(keepEntry);
+    [~,keptRow] = ismember(Locb(Lia),keepEntry);
+    mappedGenes = model.genes(Lia);
+    namesPerEntry = repmat({''},numel(keepEntry),1);
+    nameCount = zeros(numel(keepEntry),1);
+    for k = 1:numel(mappedGenes)
+        nameCount(keptRow(k)) = nameCount(keptRow(k)) + 1;
+        namesPerEntry{keptRow(k),nameCount(keptRow(k))} = mappedGenes{k};
+    end
+    DBgenesUniprot = [namesPerEntry, DBgenesUniprot(keepEntry,2:end)];
 else
     keepEntry = true(numel(DBgenesUniprot),1);
 end
@@ -116,6 +126,7 @@ PB = progressReport(numel(selectedIdx), 'Assigning EC numbers from database');
 for i = selectedIdx.'
     PB.count;
     gns = genes(rxnEnzMat(i,:).');
+    keggGns = keggGenes(rxnEnzMat(i,:).');
     if ~isempty(gns)
         %Find match in Uniprot:
         [new_EC,multGenes] = findECInDB(gns,DBecNumUniprot,DBMWUniprot,geneIndexUniprot,geneHashMapUniprot);
@@ -127,9 +138,10 @@ for i = selectedIdx.'
         end
         if ~isempty(kegg) && (isempty(new_EC) || endsWith(new_EC,'-'))
             %Find match in KEGG
-            [new_EC_kegg,multGenes] = findECInDB(gns,DBecNumKEGG,DBMWKEGG,geneIndexKEGG,geneHashMapKEGG);
+            [new_EC_kegg,multGenesKEGG] = findECInDB(keggGns,DBecNumKEGG,DBMWKEGG,geneIndexKEGG,geneHashMapKEGG);
             if ~isempty(new_EC_kegg)
                 DBase    = 'kegg';
+                multGenes = multGenesKEGG;
                 if ~isempty(multGenes{1})
                     multGenes{3} = DBase;
                 end

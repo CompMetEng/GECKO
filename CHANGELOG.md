@@ -21,6 +21,17 @@
 * Fall back to the MATLAB preferences folder, then the temporary folder, for the BRENDA files of `fetchBrendaAsset` when the `databases` folder of GECKO cannot be written.
 * Say in the error for RAVEN 2 that RAVEN 3 is a separate installation and that GECKO 3 works with RAVEN 2 (was: advice to upgrade).
 * Fix `GECKOInstaller` giving the update advice for git to installations without git, and the other way round.
+* Look up genes in `getECfromDatabase` for KEGG with `getKeggCompatibleGenes` of the adapter (was: `getUniprotCompatibleGenes`, so an adapter that changes the KEGG gene names gave no KEGG EC number).
+* Give every model gene that `uniprotConversion.tsv` maps to one UniProt entry the EC number of that entry in `getECfromDatabase` (was: only the last gene of the entry).
+* Keep the conflicts of the UniProt search in `getECfromDatabase` when the KEGG search for an incomplete EC number finds nothing (was: the conflicts were lost).
+* Leave an enzyme without molecular weight out of the cost of its reactions in `applyKcatConstraints`, with a warning (was: with `geckoLight` no reaction got a `prot_pool` coefficient, and a full model got NaN coefficients).
+* Pair the sub-complexes of a complex of complexes with their stoichiometries by identifier in `getComplexData`, skip a sub-complex that is not in the data, and give a complex with only ligands or nucleic acids no proteins (was: stoichiometries exchanged between sub-complexes, or an index error that stopped the download).
+* Raise the error of a failing Complex Portal search in `getComplexData`, and list the complexes whose request failed in the warning `getComplexData:missingComplexes`, leaving them out of `ComplexPortal.json` (was: an unrelated error for the search; an empty row without message for a failing complex).
+* Match isoform and chain identifiers of Complex Portal (`P12345-2`, `P12345-PRO_0000033763`) on the accession in `applyComplexData`, and add the stoichiometries of subunits with the same accession; different chains of one accession count with the highest of their stoichiometries (was: such complexes never matched; the last of several equal identifiers was used).
+* Describe `ecRxns` of `getECfromGEM` as the entries that are populated (was: the entries that are kept).
+* Copy the EC numbers of a light ecModel in `applyECcodes`, joining those of the isozyme rows of one reaction (was: nothing was copied, as `ec.rxns` have the prefix `001_`).
+* Stop `downloadUniProt` with the error `downloadUniProt:noProteins` when the query returns no protein, and keep an existing file (was: a header-only file that later runs reused).
+* Keep the genes that KEGG returns in `downloadKEGG` and warn with `downloadKEGG:missingGenes` for the genes it leaves out (was: an error that stopped the download).
 
 ## 4.0.0b3 (2026-11-23)
 

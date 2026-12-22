@@ -4,7 +4,9 @@ function model = applyKcatConstraints(model,varargin)
 % Existing enzyme constraints are first removed (unless updateRxns is
 % provided), and new constraints are defined based on the content of
 % model.ec.kcat. When every kcat is 0, the existing constraints are removed
-% and no new ones are written.
+% and no new ones are written. An enzyme without a molecular weight (NaN in
+% model.ec.mw) gives a warning and is left out of the cost of its reactions;
+% the other enzymes of those reactions keep their constraint.
 %
 % Parameters
 % ----------
@@ -94,6 +96,19 @@ if all(model.ec.kcat==0)
     printOrange('WARNING: No kcat values are provided in model.ec.kcat, existing enzyme constraints are cleared and no new ones are written.\n');
 end
 
+%An enzyme without molecular weight is left out of the cost
+enzMW = model.ec.mw;
+noMW  = isnan(enzMW);
+if any(noMW)
+    usedNoMW = noMW(:) & full(any(model.ec.rxnEnzMat ~= 0,1)).';
+    if any(usedNoMW)
+        printOrange(['WARNING: ' num2str(sum(usedNoMW)) ' enzyme(s) have no molecular weight ' ...
+            'and are left out of the cost of their reactions: ' ...
+            strjoin(model.ec.enzymes(find(usedNoMW,10)),', ') '\n']);
+    end
+    enzMW(noMW) = 0;
+end
+
 %Clear existing incorporation of enzyme usage
 if ~model.ec.geckoLight
     protMetIdx = startsWith(model.mets,'prot_') & ~strcmp(model.mets,'prot_pool');
@@ -117,7 +132,7 @@ if ~model.ec.geckoLight
             newKcats(kcatFirst:kcatLast,2) = enzymes;
             newKcats(kcatFirst:kcatLast,3) = model.ec.rxnEnzMat(j,enzymes);
             newKcats(kcatFirst:kcatLast,4) = model.ec.kcat(j);
-            newKcats(kcatFirst:kcatLast,5) = model.ec.mw(enzymes);
+            newKcats(kcatFirst:kcatLast,5) = enzMW(enzymes);
             kcatFirst = kcatLast;
         end
     end
@@ -158,7 +173,7 @@ else %GECKO light formulation, where prot_pool represents all usages
         % Multiply enzymes with their MW (they are then automatically
         % summed per reaction), and divide by their kcat, to get a vector
         % of MW/kcat values.
-        MWkcat = (model.ec.rxnEnzMat(ecIdx,:) * model.ec.mw) ./ model.ec.kcat(ecIdx);
+        MWkcat = (model.ec.rxnEnzMat(ecIdx,:) * enzMW) ./ model.ec.kcat(ecIdx);
         % If kcat was zero, MWkcat is Inf (or NaN without enzymes). An
         % isozyme row without any enzyme has MWkcat zero. Drop those
         % isozymes *before* selecting the cheapest one: including them in
@@ -167,7 +182,7 @@ else %GECKO light formulation, where prot_pool represents all usages
         % A row with a kcat that is not positive or an enzyme mass that is not
         % positive has no usable cost either.
         hasEnzyme = full(sum(model.ec.rxnEnzMat(ecIdx,:) ~= 0,2)) > 0;
-        enzMass   = full(model.ec.rxnEnzMat(ecIdx,:) * model.ec.mw);
+        enzMass   = full(model.ec.rxnEnzMat(ecIdx,:) * enzMW);
         validKcat = ~isinf(MWkcat) & ~isnan(MWkcat) & hasEnzyme & ...
             model.ec.kcat(ecIdx) > 0 & enzMass > 0;
         if any(validKcat)
