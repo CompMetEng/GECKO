@@ -319,6 +319,57 @@ function testSaveEcModelSbmlKeepsTextInNames_tc0806(testCase)
     verifyFalse(testCase, contains(txt, 'abc-01xyz'))
 end
 
+function testMapRxnsToConvTurnsBackAReactionThatOnlyRunsBackwards_tc0960(testCase)
+    % R3 (m1 => m2) can only run backwards in the conventional model (lb -10, ub 0).
+    % makeEcModel stores it with negated stoichiometry and bounds [0, 10], so a flux
+    % of 5 in the ecModel changes m1 and m2 as a flux of -5 does in model. R1 (flux 3)
+    % is not turned round. The fourth output marks R3 only.
+    adapter = getAdapter();
+    model = getGeckoTestModel();
+    model.lb(strcmp(model.rxns, 'R3')) = -10;
+    model.ub(strcmp(model.rxns, 'R3')) = 0;
+    ecModel = makeEcModel(model, false, adapter);
+    fluxVect = zeros(numel(ecModel.rxns), 1);
+    fluxVect(strcmp(ecModel.rxns, 'R3')) = 5;
+    fluxVect(strcmp(ecModel.rxns, 'R1')) = 3;
+    [mappedFlux, ~, ~, flipped] = mapRxnsToConv(ecModel, model, fluxVect);
+    verifyEqual(testCase, mappedFlux(strcmp(model.rxns, 'R3')), -5)
+    verifyEqual(testCase, mappedFlux(strcmp(model.rxns, 'R1')), 3)
+    verifyEqual(testCase, model.rxns(flipped), {'R3'})
+    % A model without such a reaction is mapped as before.
+    plain = getGeckoTestModel();
+    plainEc = makeEcModel(plain, false, adapter);
+    [~, ~, ~, none] = mapRxnsToConv(plainEc, plain, zeros(numel(plainEc.rxns), 1));
+    verifyFalse(testCase, any(none))
+end
+
+function testEcFVAGivesTheRangeOfAReactionThatOnlyRunsBackwards_tc0961(testCase)
+    % S1 has the range [-10, 0] in model, and is stored as [0, 10] in the ecModel.
+    % The range in model is the negative of the range of the ecModel, with minimum and
+    % maximum swapped: min(S1) = -max(ecModel S1) and max(S1) = -min(ecModel S1).
+    adapter = getAdapter();
+    model = getGeckoTestModel();
+    model.lb(strcmp(model.rxns, 'S1')) = -10;
+    model.ub(strcmp(model.rxns, 'S1')) = 0;
+    ecModel = makeEcModel(model, false, adapter);
+    ecModel = getECfromGEM(ecModel);
+    ecModel.ec.kcat(:) = 1000;
+    ecModel = applyKcatConstraints(ecModel);
+    ecModel = setProtPoolSize(ecModel, [], [], [], adapter);
+    ecModel.ub(strcmp(ecModel.rxns, 'prot_pool_exchange')) = 1e6;
+    [minFlux, maxFlux] = ecFVA(ecModel, model, 'runParallel', false);
+    i = strcmp(model.rxns, 'S1');
+    j = strcmp(ecModel.rxns, 'S1');
+    ecModel.c = double(j);
+    maxEc = solveLP(ecModel).x(j);
+    ecModel.c = -double(j);
+    minEc = solveLP(ecModel).x(j);
+    verifyGreaterThan(testCase, maxEc, 1e-6)
+    verifyEqual(testCase, minFlux(i), -maxEc, 'AbsTol', 1e-6)
+    verifyEqual(testCase, maxFlux(i), -minEc, 'AbsTol', 1e-6)
+    verifyLessThanOrEqual(testCase, maxFlux(i), 1e-9)
+end
+
 function adapter = getAdapter()
 geckoPath = findGECKOroot;
 adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));

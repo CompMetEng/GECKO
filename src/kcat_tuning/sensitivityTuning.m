@@ -45,7 +45,10 @@ function [model, tunedKcats] = sensitivityTuning(model, varargin)
 %     carbon source is limited to its measured flux, the model is made anaerobic
 %     if the measured oxygen flux is 0, the protein content is set if Ptot is
 %     measured, and each other measured exchange flux of 0 or more (below
-%     1000) is an upper bound, increased by boundTolerance (default []).
+%     1000) is an upper bound, increased by boundTolerance (default []). A
+%     condition with an oxygen flux of 0 gives a warning when the model adapter
+%     has no make_model_anaerobic function: the condition is then simulated
+%     with oxygen.
 % experimentData : struct
 %     the measured conditions, as returned by loadEvotuneData (default:
 %     loaded from the data folder of the model adapter when condition is
@@ -82,10 +85,14 @@ function [model, tunedKcats] = sensitivityTuning(model, varargin)
 % model : struct
 %     ecModel with updated model.ec.kcat.
 % tunedKcats : struct
-%     structure with information on tuned kcat values.
+%     structure with information on tuned kcat values. For a light ecModel, a
+%     tuned reaction is listed with the isozyme row whose kcat was increased: the
+%     row with the lowest MW/kcat, which sets the enzyme cost of the reaction.
+%     The other isozyme rows keep their kcat.
 %
 % The model that is returned has the constraints of the tuning removed:
-% only model.ec.kcat and its constraints differ from the input model.
+% only model.ec.kcat and its constraints differ from the input model. Without
+% constraints, the growth reaction is also the objective of the model.
 %
 % Notes
 % -----
@@ -186,6 +193,7 @@ end
 lastGrowth = NaN;
 growthStallTol = 1e-9;
 tieTol = 1e-9;
+tunedRow = zeros(numel(m.rxns),1); % light model: the isozyme row of ec.rxns that was increased
 if ~m.ec.geckoLight
     %for the full model, we first find the draw reaction with the most flux
     drawRxns = startsWith(m.rxns, 'usage_prot_');
@@ -276,7 +284,19 @@ else
         sel             = find(usage <= best + tieTol * max(1, abs(best)), 1);
         kcatList        = [kcatList, sel];
         rxn             = m.rxns(sel.');
-        targetSubRxns   = strcmp(origRxns, rxn);
+        % Only the isozyme row that sets the cost of the reaction, the one with the
+        % lowest MW/kcat as in applyKcatConstraints, is increased. An enzyme
+        % without molecular weight counts as 0
+        rows            = find(strcmp(origRxns, rxn));
+        enzMW           = m.ec.mw;
+        enzMW(isnan(enzMW)) = 0;
+        enzMass         = full(m.ec.rxnEnzMat(rows,:) * enzMW);
+        cost            = enzMass ./ m.ec.kcat(rows);
+        cost(~(m.ec.kcat(rows) > 0 & enzMass > 0)) = Inf;
+        [~,cheapest]    = min(cost);
+        tunedRow(sel)   = rows(cheapest);
+        targetSubRxns   = false(numel(m.ec.rxns),1);
+        targetSubRxns(rows(cheapest)) = true;
         m               = markTuned(m,targetSubRxns);
         m.ec.kcat(targetSubRxns) = m.ec.kcat(targetSubRxns) .* foldChange;
         m               = applyKcatConstraints(m,rxn);
@@ -289,7 +309,7 @@ tunedKcats.rxnNames = m.rxnNames(kcatList);
 if ~model.ec.geckoLight
     [~, rxnIdx]     = ismember(tunedKcats.rxns,m.ec.rxns);
 else
-    [~, rxnIdx]     = ismember(tunedKcats.rxns,origRxns);
+    rxnIdx          = tunedRow(kcatList);
 end
 tunedKcats.enzymes  = cell(numel(kcatList),1);
 for i=1:numel(rxnIdx)
@@ -307,7 +327,7 @@ if constrained
     if ~tunedKcats.reached
         printOrange(sprintf('WARNING: With the constraints, the model reaches a growth rate of %g and not %g.\n', lastGrowth, desiredGrowthRate));
     end
-    changed = m.ec.kcat ~= model.ec.kcat;
+    changed = m.ec.kcat ~= model.ec.kcat & ~(isnan(m.ec.kcat) & isnan(model.ec.kcat));
     model.ec.kcat   = m.ec.kcat;
     model.ec.source = m.ec.source;
     if any(changed)
@@ -418,6 +438,14 @@ carbonIdx = findReactions(m, {carbonRxn}, 'sensitivityTuning:missingReaction');
 m.lb(carbonIdx) = measured(carbonCol);
 o2Col = find(strcmp(fluxData.exchMets, 'oxygen'), 1);
 if ~isempty(o2Col) && measured(o2Col) == 0
+    if isa(modelAdapter, 'TomlAdapter') && ~(isfield(modelAdapter.params, 'matlab') && ...
+            isfield(modelAdapter.params.matlab, 'makeModelAnaerobic') && ~isempty(modelAdapter.params.matlab.makeModelAnaerobic))
+        warning('sensitivityTuning:noAnaerobicHook', ['The oxygen flux of condition %d (%s) is 0, but make_model_anaerobic is not set ' ...
+            'in [matlab] of the model adapter: the condition is simulated with oxygen.'], idx, fluxData.conds{idx})
+    elseif ~definesOwnMethod(modelAdapter, 'makeModelAnaerobic')
+        warning('sensitivityTuning:noAnaerobicHook', ['The oxygen flux of condition %d (%s) is 0, but the model adapter class does not ' ...
+            'define makeModelAnaerobic: the condition is simulated with oxygen.'], idx, fluxData.conds{idx})
+    end
     m = modelAdapter.makeModelAnaerobic(m);
 end
 if ~(isnan(fluxData.Ptot(idx)) || fluxData.Ptot(idx) == 0)
@@ -490,4 +518,11 @@ end
 function text = escapeFormat(text)
 % Escape a text for printOrange, which formats its input.
 text = strrep(strrep(text, '\', '\\'), '%', '%%');
+end
+
+function yes = definesOwnMethod(modelAdapter, name)
+% Whether the class of the adapter has its own version of a method of ModelAdapter.
+info = metaclass(modelAdapter);
+method = info.MethodList(strcmp({info.MethodList.Name}, name));
+yes = ~isempty(method) && ~strcmp(method(1).DefiningClass.Name, 'ModelAdapter');
 end

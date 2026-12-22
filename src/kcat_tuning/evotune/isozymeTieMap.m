@@ -8,7 +8,8 @@ function tieMap = isozymeTieMap(rxnIds,kcat0,varargin)
 % untied search is then free to invent a difference between them that
 % means nothing biologically. Copies group together (and share one
 % parameter) when they share a base reaction (the part of the rxn id
-% before its "_EXP_" isozyme suffix), a prior value, and -- when sources
+% before its "_EXP_" isozyme suffix, or after the three-digit isozyme prefix
+% of a light ecModel, such as "001_"), a prior value, and -- when sources
 % is given -- a source.
 %
 % Parameters
@@ -74,7 +75,12 @@ end
 end
 
 function base = baseReaction(rxnId)
-% The reaction an ec.rxns entry belongs to, isozyme suffix removed.
+% The reaction an ec.rxns entry belongs to, isozyme suffix or prefix removed.
+% Isozyme rows of a full ecModel end in _EXP_n; those of a light ecModel start
+% with a three-digit counter and have no suffix.
 parts = strsplit(rxnId, '_EXP_');
 base = parts{1};
+if numel(parts) == 1
+    base = regexprep(base, '^\d{3}_', '');
+end
 end

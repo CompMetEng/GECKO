@@ -3,7 +3,10 @@ function [minFlux, maxFlux] = ecFVA(ecModel, model, varargin)
 %
 % Flux variability analysis is performed on the ecModel, and isozymic
 % reactions are combined to construct output minFlux and maxFlux vectors,
-% which follow the same order of model.rxns. The output from this function
+% which follow the same order of model.rxns. The range of a reaction that can
+% only carry negative flux in model (lb < 0 and ub <= 0), and is stored
+% turned round in the ecModel, is given in the direction of model (see
+% mapRxnsToConv). The output from this function
 % does not include enzyme usage reactions; to observe these, one could
 % consider running flux variability directly on the ecModel.
 %
@@ -47,8 +50,12 @@ rxnIDs = regexprep(ecModel.rxns,'(_REV)?(_EXP_\d+)?$','');
 [rxnIDmap, convRxnID] = findgroups(rxnIDs);
 
 N = numel(convRxnID);
-maxFluxByGroup = nan(N,1);
-minFluxByGroup = nan(N,1);
+
+% Only the reactions of model are reported, so the enzyme usage reactions and
+% the protein pool exchange are not solved
+todo = find(ismember(convRxnID, model.rxns));
+maxFluxByTodo = nan(numel(todo),1);
+minFluxByTodo = nan(numel(todo),1);
 
 % nW == 0 forces parfor to run as a plain for loop (no pool required or
 % created); nW == Inf lets Parallel Computing Toolbox manage the pool.
@@ -56,9 +63,10 @@ minFluxByGroup = nan(N,1);
 % rather than erroring the way an unconditional gcp/parpool call would.
 nW = parallelWorkersRAVEN(runParallel);
 
-PB = progressReport(N, 'Running ecFVA');
+PB = progressReport(numel(todo), 'Running ecFVA');
 
-parfor (i=1:N, nW)
+parfor (k=1:numel(todo), nW)
+    i = todo(k);
     tmpModel = ecModel;
     tmpModel.c = zeros(numel(tmpModel.rxns),1);
 
@@ -78,17 +86,21 @@ parfor (i=1:N, nW)
         % best value each variant happened to reach in whichever group's
         % solve maximised it -- an "envelope" that can combine values from
         % different, not necessarily jointly feasible, flux distributions.
-        maxFluxByGroup(i) = sum(solMax.x(rxnsToMax)) - sum(solMax.x(rxnsToMin));
+        maxFluxByTodo(k) = sum(solMax.x(rxnsToMax)) - sum(solMax.x(rxnsToMin));
     end
     tmpModel.c(rxnsToMax) = -1;
     tmpModel.c(rxnsToMin) = 1;
     solMin=solveLP(tmpModel);
     if ~isempty(solMin.x)
-        minFluxByGroup(i) = sum(solMin.x(rxnsToMax)) - sum(solMin.x(rxnsToMin));
+        minFluxByTodo(k) = sum(solMin.x(rxnsToMax)) - sum(solMin.x(rxnsToMin));
     end
     count(PB);
 end
 PB.done;
+maxFluxByGroup = nan(N,1);
+minFluxByGroup = nan(N,1);
+maxFluxByGroup(todo) = maxFluxByTodo;
+minFluxByGroup(todo) = minFluxByTodo;
 
 % Reorder from canonical-id order to model.rxns order. No min/max swap
 % correction is needed here (unlike a row-reduced envelope): both bounds
@@ -101,5 +113,10 @@ if ~all(mapCheck)
 end
 minFlux = minFluxByGroup(origIdx);
 maxFlux = maxFluxByGroup(origIdx);
+
+% Turn back the range of reactions that are stored with negated stoichiometry
+% in the ecModel
+[~,~,~,flippedRxns] = mapRxnsToConv(ecModel, model, zeros(numel(ecModel.rxns),1));
+[minFlux(flippedRxns), maxFlux(flippedRxns)] = deal(-maxFlux(flippedRxns), -minFlux(flippedRxns));
 
 end
