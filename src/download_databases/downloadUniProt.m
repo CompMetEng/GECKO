@@ -5,7 +5,9 @@ function downloadUniProt(uniprotID, filePath, geneIDfield, type, reviewed)
 % protein matching the given organism identifier, and writes the result
 % to a TSV file. Used by loadDatabases when its expected uniprot.tsv is
 % missing; can also be called directly to refresh one organism's UniProt
-% snapshot without re-running loadDatabases for everything else.
+% snapshot without re-running loadDatabases for everything else. A query
+% that returns no protein raises downloadUniProt:noProteins and leaves an
+% existing file as it is.
 %
 % Parameters
 % ----------
@@ -56,11 +58,26 @@ disp(['Downloading Uniprot data for ' type ' ' num2str(uniprotID) '. This can ta
 url = ['https://rest.uniprot.org/uniprotkb/stream?query=' uniprotRev ...
        type ':' num2str(uniprotID) '&fields=accession%2C' geneIDfield ...
     '%2Cec%2Cmass%2Csequence&format=tsv&compressed=false&sort=protein_name%20asc'];
+tmpFile = [tempname '.tsv'];
+cleanTmp = onCleanup(@() deleteIfPresent(tmpFile));
 try
-    urlwrite(url,filePath,'Timeout',30);
-    fprintf('Model-specific UniProt database stored at %s\n',filePath);
+    urlwrite(url,tmpFile,'Timeout',30);
 catch
     error(['Download failed, check your internet connection and try again, or manually download: ' url ...
         ' After downloading, store the file as ' filePath])
+end
+% A query without a hit returns the header line only
+lines = splitlines(fileread(tmpFile));
+if nnz(~cellfun(@(x) isempty(strtrim(x)),lines)) < 2
+    error('downloadUniProt:noProteins', ['UniProt returned no proteins for ' type ' ' ...
+        num2str(uniprotID) '. Check the value and the gene identifier field ' geneIDfield '.'])
+end
+movefile(tmpFile,filePath,'f');
+fprintf('Model-specific UniProt database stored at %s\n',filePath);
+end
+
+function deleteIfPresent(file)
+if isfile(file)
+    delete(file)
 end
 end

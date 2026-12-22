@@ -40,7 +40,13 @@ function [model, foundComplex, proposedComplex] = applyComplexData(model, vararg
 % The subunit stoichiometry is assigned per protein ID: the proteins of a
 % complex need not be listed in the order of model.ec.enzymes. A subunit with
 % stoichiometry 0 has no stated stoichiometry; it counts as a subunit with
-% stoichiometry 1.
+% stoichiometry 1. A subunit given as an isoform or chain of a UniProt
+% accession or of an enzyme of the model (P12345-2, P12345-PRO_0000033763) is
+% matched on the accession; subunits with the same accession are one protein
+% with their stoichiometries added. Different chains of one accession are cut
+% from the same protein, so they count with the highest of their
+% stoichiometries. Other identifiers are matched as given.
+% The protID_complex column keeps the identifiers as Complex Portal lists them.
 %
 % foundComplex and proposedComplex share the following columns: rxn
 % (reaction identifier), complexID and name (Complex Portal identifiers),
@@ -106,18 +112,23 @@ proposedComplexCount = 0;
 complexProts = repmat({''}, numel({complexData.complexID})*10, 1);
 complexMatrix = zeros(numel({complexData.complexID}),numel(complexProts));
 lastProt = 0;
+complexProtIDs = cell(size(complexMatrix,1),1);
+complexStoich  = cell(size(complexMatrix,1),1);
 for i=1:size(complexMatrix,1)
+    % A subunit without a stated stoichiometry (0) counts as one subunit
+    complexData(i).stochiometry(complexData(i).stochiometry == 0) = 1;
+    % Isoform and chain ids are matched on the accession
+    [protIDs, complexStoich{i}] = collapseIsoforms(complexData(i).protID, ...
+        complexData(i).stochiometry, model.ec.enzymes);
+    complexProtIDs{i} = protIDs;
     % Locate proteins (and add if new)
-    protIDs     = complexData(i).protID;
     [isOld, protMatIdx] = ismember(protIDs,complexProts);
     newProts    = protIDs(~isOld);
     complexProts(lastProt+1:lastProt+numel(newProts))=newProts;
     protMatIdx(~isOld)  = lastProt+1 : lastProt+numel(newProts);
     lastProt = lastProt + numel(newProts);
     % Add subunit numbers
-    % A subunit without a stated stoichiometry (0) counts as one subunit
-    complexData(i).stochiometry(complexData(i).stochiometry == 0) = 1;
-    complexMatrix(i,protMatIdx) = complexData(i).stochiometry;
+    complexMatrix(i,protMatIdx) = complexStoich{i};
 end
 
 % Remove excess space
@@ -161,8 +172,8 @@ for i = 1:numel(rxnNames)
         % The stoichiometry is taken per protein ID, as the proteins of the
         % complex need not be listed in the order of model.ec.enzymes
         [~, modelProtsIdx] = ismember(modelProts, model.ec.enzymes);
-        [~, complexPos] = ismember(modelProts, complexData(complexMatch).protID);
-        model.ec.rxnEnzMat(i,modelProtsIdx) = complexData(complexMatch).stochiometry(complexPos);
+        [~, complexPos] = ismember(modelProts, complexProtIDs{complexMatch});
+        model.ec.rxnEnzMat(i,modelProtsIdx) = complexStoich{complexMatch}(complexPos);
     
     elseif modComplexUnits > 1 % Only suggest potential complex if grRule > 1 protein
         moreUnitsInData = find(percMatch == 1 & totalMatch > 1);
@@ -215,4 +226,39 @@ proposedComplex = cell2table(proposedComplex, 'VariableNames', [rowHeadings 'mat
 if verbose
     disp(['A total of ' int2str(numel(foundComplex(:,1))) ' complex have full match, and ' int2str(numel(proposedComplex(:,1))) ' proposed.'])
 end
+end
+
+function [protIDs, stoich] = collapseIsoforms(protIDs, stoich, enzymes)
+% Strip an isoform (-2) or chain (-PRO_0000033763) suffix from a UniProt
+% accession or an enzyme of the model, and add the stoichiometries of ids
+% that are then equal. Different chains of one accession are cut from the
+% same protein: the highest of their stoichiometries counts. Returns row
+% vectors.
+if isempty(protIDs)
+    protIDs = cell(1,0);
+    stoich  = zeros(1,0);
+    return
+end
+protIDs = cellstr(protIDs);
+protIDs = protIDs(:).';
+stoich  = stoich(:).';
+accession = '^([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2})$';
+given   = protIDs;
+isChain = false(size(protIDs));
+for k = 1:numel(protIDs)
+    base = regexp(protIDs{k},'^(.+)-(?:PRO_\d+|\d+)$','tokens','once');
+    if ~isempty(base) && (~isempty(regexp(base{1},accession,'once')) || any(strcmp(base{1},enzymes)))
+        protIDs{k} = base{1};
+        isChain(k) = contains(given{k},'-PRO_');
+    end
+end
+[protIDs,~,ic] = unique(protIDs,'stable');
+total = accumarray(ic(:),stoich(:).*~isChain(:),[numel(protIDs) 1]).';
+if any(isChain)
+    [~,first,chainIdx] = unique(given(isChain));
+    perChain = accumarray(chainIdx(:),reshape(stoich(isChain),[],1));
+    ofProtein = ic(isChain);
+    total = total + accumarray(reshape(ofProtein(first),[],1),perChain(:),[numel(protIDs) 1],@max).';
+end
+stoich = total;
 end

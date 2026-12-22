@@ -1,11 +1,11 @@
 Function/File (in src)	Verification	Comments
 BrendaParser/*	Not explicitly tested - The code has existed for a long time	
-change_model/applyComplexData.m	tc0003, tc0004, tc0103, tc0501	
-change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250	
+change_model/applyComplexData.m	tc0003, tc0004, tc0103, tc0501, tc0837	
+change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0831, tc0832	
 change_model/findMetSmiles.m	tc0012, tc0407, tc0408	
 change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0512	
 change_model/findMetSmiles.m	tc0012	
-change_model/getComplexData.m	tc0003, tc0004, tc0705 - File download not covered by test cases but is tested manually and works.	
+change_model/getComplexData.m	tc0003, tc0004, tc0705, tc0834, tc0835, tc0836, tc0838, tc0839 - File download not covered by test cases but is tested manually and works.	
 change_model/makeEcModel.m	tc0001, tc0002, tc0210, tc0212, tc0233, tc0234, tc0772, tc0800	
 change_model/setProtPoolSize.m	tc0005, tc0720	
 change_model/getKcatAcrossIsoenzymes.m	tc0011, tc0252	
@@ -60,13 +60,16 @@ gather_kcats/mergeKcats.m	tc0240, tc0301
 gather_kcats/reviewKcatAssignment.m	tc0402 (the ec-maximum check); the other checks have only been tested by running it manually
 gather_kcats/ecStatsFromBrenda.m	tc0400, tc0401 - not verified against a real BRENDA pull
 gather_kcats/mergeKcats.m	tc0240	
+get_enzyme_data/applyECcodes.m	tc0841	
 get_enzyme_data/calculateMW.m	Not explicitly tested - The code has existed for a long time	
 get_enzyme_data/findECInDB.m	Called from getECfromDatabase - tested when that function is tested; also tc0242, tc0243, tc0244, tc0245, tc0246	
-get_enzyme_data/getECfromDatabase.m	tc0007, tc0404, tc0405, tc0406, tc0409 - does not test download of the databases - this is tested in the manual workflows for Yeast-GEM and Human-GEM	
-get_enzyme_data/getECfromGEM.m	tc0006	
+get_enzyme_data/getECfromDatabase.m	tc0007, tc0404, tc0405, tc0406, tc0409, tc0830, tc0833, tc0844 - does not test download of the databases - this is tested in the manual workflows for Yeast-GEM and Human-GEM	
+get_enzyme_data/getECfromGEM.m	tc0006, tc0840	
 get_enzyme_data/getECstring.m	Called from findECInDB - tested when that function is tested; also tc0246	
 download_databases/loadBRENDAdata.m	Called from fuzzyKcatMatching - tested when that function is tested; also tc0105, tc0220, tc0221, tc0222
 download_databases/fetchBrendaAsset.m	tc0085	
+download_databases/downloadKEGG.m	tc0843	
+download_databases/downloadUniProt.m	tc0842	
 download_databases/loadDatabases.m	Called from getECfromDatabase - tested when that function is tested., tc0729
 kcat_tuning/evotune/bestParsimonious.m	tc0600
 kcat_tuning/evotune/*	Has only been tested by running it manually, not tested by test cases
