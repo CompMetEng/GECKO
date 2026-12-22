@@ -2495,6 +2495,33 @@ function testGECKOInstallerIgnoresRavenPrerelease_tc0284(testCase)
     verifyTrue(testCase, older('2.10.0b3', '3.0.0'))
 end
 
+function testGECKOInstallerStopsWithRaven2First(testCase)
+    % checkRaven exists only in RAVEN 3 and is found at any position of the
+    % path, so the order is taken from the location of solveLP.
+    top = tempname;
+    raven2 = fullfile(top, 'RAVEN2');
+    raven3 = fullfile(top, 'RAVEN3');
+    files = {fullfile(raven2,'installation','checkInstallation.m'), '% RAVEN'
+        fullfile(raven2,'solver','solveLP.m'), 'function solveLP(), end'
+        fullfile(raven3,'checkRaven.m'), 'function checkRaven(), end'
+        fullfile(raven3,'src','solver','solveLP.m'), 'function solveLP(), end'};
+    for i = 1:size(files,1)
+        [~,~] = mkdir(fileparts(files{i,1}));
+        fid = fopen(files{i,1}, 'w');
+        fprintf(fid, '%s', files{i,2});
+        fclose(fid);
+    end
+    testCase.addTeardown(@() rmdir(top, 's'));
+    oldPath = path;
+    testCase.addTeardown(@() path(oldPath));
+    addpath(raven3, fullfile(raven3,'src','solver'));
+    addpath(fullfile(raven2,'solver'));
+    verifyError(testCase, @() GECKOInstaller.checkRAVENorder(), 'GECKO:ravenOrder')
+    % With RAVEN 3 first, any other version gives only a warning
+    addpath(raven3, fullfile(raven3,'src','solver'));
+    evalc('GECKOInstaller.checkRAVENorder()');
+end
+
 function testEcFSEOFSelectsTargetsByCorrelation_tc0100(testCase)
     % Verifies ecFSEOF classifies a reaction as a target when the absolute
     % flux correlates with the enforced production flux (default

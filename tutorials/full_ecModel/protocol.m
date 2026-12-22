@@ -21,7 +21,7 @@
 % for example as MATLAB Add-Ons. The script runs with GLPK, the solver
 % that RAVEN includes; setRavenSolver('gurobi') selects Gurobi when it is
 % installed.
-checkRaven; % On RAVEN 2, run checkInstallation.
+checkRaven;
 
 % GECKOInstaller adds the GECKO folders to the MATLAB path. It is in the
 % GECKO root folder.

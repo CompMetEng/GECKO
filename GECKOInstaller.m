@@ -11,13 +11,14 @@ classdef GECKOInstaller
             paths = GECKOInstaller.GetFilteredSubPaths(sourceDir, GECKOInstaller.FILE_FILTER);
 
             GECKOInstaller.checkRAVENversion('3.0.0'); % Minimum RAVEN version
+            GECKOInstaller.checkRAVENorder(); % RAVEN 3 before RAVEN 2 on the path
             GECKOInstaller.checkRAVENExperiments(); % loadExperimentData and related functions of RAVEN
 
             % Check unique function names
             if ~exist("checkFunctionUniqueness.m")
                 error(['Cannot find RAVEN Toolbox in the MATLAB path. Make ' ...
                     'sure you have installed RAVEN in accordance to the ' ...
-                    'following instructions, including running ''checkInstallation()'': ' ...
+                    'following instructions, including running ''checkRaven'': ' ...
                     'https://raven-docs.readthedocs.io/en/latest/installation/raven.html'])
             else
                 status=checkFunctionUniqueness(paths);
@@ -98,14 +99,50 @@ classdef GECKOInstaller
                     'is too old for this GECKO version (RAVEN ' minmVer ' is required). ' ...
                     'Make sure you have installed RAVEN following the instructions available '...
                     '<a href="https://raven-docs.readthedocs.io/en/latest/installation/raven.html#install">here</a>, '...
-                    'including running ''checkInstallation()''.'])
+                    'including running ''checkRaven''.'])
             end
-            if wrongVersion
+            if wrongVersion && startsWith(currVer,'2.')
+                error('GECKO:raven2',['RAVEN %s is installed, and this GECKO version works only with RAVEN 3 ' ...
+                    '(%s or later). RAVEN 3 is a separate installation, not an update of RAVEN 2. Install it by following ' ...
+                    'the instructions available <a href="https://raven-docs.readthedocs.io/en/latest/installation/raven.html#install">here</a>. ' ...
+                    'To continue with RAVEN 2, use GECKO 3.'], currVer, minmVer)
+            elseif wrongVersion
                 error(['Installed RAVEN version is %s, while the minimum is %s. '...
                     'Upgrade RAVEN by following the instructions available ' ...
                     '<a href="https://raven-docs.readthedocs.io/en/latest/installation/raven.html#upgrade">here</a>. ' ...
                     'Do not attempt to run GECKO before upgrading.'], ...
                     currVer,minmVer)
+            end
+        end
+
+        function checkRAVENorder()
+            % checkRaven exists only in RAVEN 3, so the version check passes also
+            % when RAVEN 2 comes first on the path and its functions would run.
+            % In RAVEN 3, solveLP is in src/solver, in RAVEN 2 in solver.
+            file = which('solveLP');
+            root = fileparts(fileparts(fileparts(file)));
+            if isempty(file) || exist('checkRaven','file') ~= 2
+                return % RAVEN 3 is not on the path, install reports this
+            end
+            if ~endsWith(file, fullfile('src','solver','solveLP.m')) || ~isfile(fullfile(root,'checkRaven.m'))
+                raven3 = fileparts(which('checkRaven'));
+                raven2 = fileparts(fileparts(file));
+                if isfile(fullfile(raven2,'installation','checkInstallation.m'))
+                    found = ['RAVEN 2 in ' raven2];
+                else
+                    found = file;
+                end
+                error('GECKO:ravenOrder',['MATLAB uses the functions of %s before those of RAVEN 3 in %s. ' ...
+                    'GECKO 4 works only with RAVEN 3. Run checkRaven in the folder of RAVEN 3, follow the steps at the ' ...
+                    'end of its output, then run GECKOInstaller.install again.'], found, raven3)
+            end
+            if exist('findOtherRaven','file') == 2
+                others = findOtherRaven(root);
+                if ~isempty(others)
+                    warning('GECKO:otherRaven',['Another RAVEN version is on the MATLAB path: %s. GECKO 4 works only ' ...
+                        'with RAVEN 3. Run checkRaven for the steps to remove the other version.'], ...
+                        strjoin(strcat({'RAVEN '},{others.version},{' in '},{others.folder}),', '))
+                end
             end
         end
 
@@ -121,7 +158,7 @@ classdef GECKOInstaller
                     newVer=strtrim(webread('https://raw.githubusercontent.com/CompMetEng/GECKO/main/version.txt'));
                     if GECKOInstaller.isOlderVersion(currVer, newVer)
                         fprintf(', newer version %s is available',newVer)
-                        if ~hasGit
+                        if hasGit
                             fprintf('\nRun git pull in your favourite git client to update GECKO\n');
                         else
                             fprintf('\nInstructions on how to upgrade <a href="https://gecko-docs.readthedocs.io/en/latest/installation/">here</a>\n');
