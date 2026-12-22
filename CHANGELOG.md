@@ -11,6 +11,8 @@
 * Stop `cmaesKcatTuning` and `tunePriorPenaltyWeight` with an error when the screen finds no kcat with an effect, and return an empty mask with a warning from `selectTunableMask` (was: every kcat became tunable).
 * Raise an error in `bestParsimonious` when every RMSE is NaN (was: an empty structure).
 * Add the action (OE, KD or KO) as sixth column of `fseof.rxnTargets` and `fseof.transportTargets` of `ecFSEOF`, and as column `action` of `ecFSEOF_rxns.tsv` and `ecFSEOF_transporter.tsv` (was: five columns).
+* Raise an error in `loadAdapterParams` that names the key when a value in `model_adapter.toml` has the wrong type, such as text for a number (was: accepted, so `reviewed = "false"` counted as true).
+* Raise an error in `loadAdapterParams` when `conv_gem` or `org_name` is missing (was: an error of a later function).
 
 ### Fixes
 
@@ -77,6 +79,27 @@
 * Solve only the reactions of `model` in `ecFVA` (was: also `usage_prot_*` and `prot_pool_exchange`, which are not returned).
 * Increase only the isozyme row of a light ecModel that sets the enzyme cost of the reaction in `sensitivityTuning`, and report that row (was: all rows of the reaction were multiplied and the first was reported).
 * Warn in `sensitivityTuning` when a condition has an oxygen flux of 0 and the TOML adapter has no `make_model_anaerobic`, or the adapter class no `makeModelAnaerobic`, naming the condition (was: no message).
+* Order the pre-releases of one version in `GECKOInstaller` by type and number: 4.0.0b2 is older than 4.0.0b10 and 4.0.0rc1 (was: they counted as equal).
+* Add the GECKO folders to the MATLAB path in `GECKOInstaller.install` when a folder above GECKO has `doc`, `.git` or `tutorials` in its name (was: no folder was added).
+* Accept a relative path and a trailing separator in `upgradeGECKOproject` (was: file names were cut in the report and in the `legacy` folder).
+* Count empty lines in the line numbers of the script rows of `upgradeGECKOproject` (was: they were skipped).
+* List calls of `getKcatAcrossIsozymes` in `upgradeGECKOproject`.
+* Write the upgraded ecModel in `upgradeGECKOproject` before the original is moved to `legacy` (was: after it, so a failed write left no ecModel in `models`).
+* Write `project_format = 4` in the `model_adapter.toml` of `createGECKOproject`.
+* Run the functions of `[matlab] make_model_anaerobic` and `change_protein_biomass` from the `code` folder of the project of the adapter (was: of the project whose adapter was made last, when both have a function of that name).
+* Clear the default adapter with `ModelAdapterManager.setDefault()` (was: an error).
+* Name Gurobi as another solver in the GLPK warning.
+
+### Tutorials
+
+* Use the yeast-GEM of its `develop` branch (commit `9ddc715`, to be released as 9.2.0) in `tutorials/full_ecModel`.
+* Take the anaerobic conditions of `tutorials/full_ecModel` from `data/conditions/anaerobic.yml`, the condition file of yeast-GEM (was: a list of changes in `code/anaerobicModel_GECKO.m`).
+* Block both directions of the reactions that the anaerobic condition closes (was: only the forward one, so the `_REV` reaction could still carry flux).
+* Name HiGHS as the solver to use without a Gurobi licence.
+* Correct the parenthesis in `tutorials/light_ecModel/code/HT29_ftINIT.m` (was: a syntax error).
+* Relax the enzyme concentrations of `tutorials/full_ecModel` with `relaxEnzConcs`, to the growth rate of the conventional GEM (was: `flexibilizeEnzConcs`, which needs a model with a solution; with the current yeast-GEM the measured concentrations give none).
+* Give the OKP and DLKcat predictions of `tutorials/full_ecModel` to every reaction of the current yeast-GEM that has the enzyme and substrate of the prediction, such as the reverse direction of a transport reaction.
+* Draw `ecFVA.pdf` and `lightVSfull.pdf` of `tutorials/full_ecModel` in their own figures (was: in the last panel of the Crabtree figure).
 
 ## 4.0.0b3 (2026-11-23)
 

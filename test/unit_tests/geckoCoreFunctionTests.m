@@ -2470,7 +2470,8 @@ end
 
 function testGECKOInstallerIsOlderVersion_tc0059(testCase)
     % Versions compare from major down to the first number that differs;
-    % a pre-release ranks before its release.
+    % a pre-release ranks before its release, and two pre-releases by type
+    % and number (see tc0990).
     older = @GECKOInstaller.isOlderVersion;
     verifyTrue(testCase, older('3.2.5', '3.2.6'))
     verifyTrue(testCase, older('3.2.6', '4.0.0'))
@@ -2480,7 +2481,7 @@ function testGECKOInstallerIsOlderVersion_tc0059(testCase)
     verifyFalse(testCase, older('3.0.0b1', '2.9.1'))
     verifyFalse(testCase, older('3.2.6', '3.2.6'))
     verifyFalse(testCase, older('4.0.0', '4.0.0b1'))
-    verifyFalse(testCase, older('4.0.0b1', '4.0.0b2'))
+    verifyTrue(testCase, older('4.0.0b1', '4.0.0b2'))
 end
 
 function testGECKOInstallerIgnoresRavenPrerelease_tc0284(testCase)
@@ -3486,4 +3487,47 @@ function testEcFSEOFReactionTablesHaveTheAction_tc0968(testCase)
     verifyTrue(testCase, all(ismember(fseof.rxnTargets(:,6), {'OE','KD','KO'})))
     verifyEqual(testCase, fseof.rxnTargets{strcmp(fseof.rxnTargets(:,1), 'R3'), 6}, 'OE')
     verifyTrue(testCase, any(ismember(fseof.rxnTargets{strcmp(fseof.rxnTargets(:,1), 'R5'), 6}, {'KD','KO'})))
+end
+
+function testGECKOInstallerOrdersPrereleases_tc0990(testCase)
+    % Pre-releases of one release are ordered by type (a, then b, then rc)
+    % and then by number, and all come before the release: 4.0.0b2 is
+    % older than 4.0.0b10 (2 < 10, not "b10" < "b2" as text) and than
+    % 4.0.0rc1, and a version is not older than itself.
+    older = @GECKOInstaller.isOlderVersion;
+    verifyTrue(testCase, older('4.0.0b2', '4.0.0b10'))
+    verifyFalse(testCase, older('4.0.0b10', '4.0.0b2'))
+    verifyTrue(testCase, older('4.0.0b10', '4.0.0rc1'))
+    verifyFalse(testCase, older('4.0.0rc1', '4.0.0b10'))
+    verifyTrue(testCase, older('4.0.0a5', '4.0.0b1'))
+    verifyTrue(testCase, older('4.0.0rc1', '4.0.0'))
+    verifyFalse(testCase, older('4.0.0', '4.0.0rc1'))
+    verifyFalse(testCase, older('4.0.0b2', '4.0.0b2'))
+    verifyTrue(testCase, older('3.9.9', '4.0.0a1'))
+end
+
+function testGECKOInstallerUpdateInstructions_tc0991(testCase)
+    % A clone is updated with git pull; a downloaded copy is sent to the
+    % installation page.
+    verifySubstring(testCase, GECKOInstaller.updateInstructions(true), 'git pull')
+    notClone = GECKOInstaller.updateInstructions(false);
+    verifyFalse(testCase, contains(notClone, 'git pull'))
+    verifySubstring(testCase, notClone, 'gecko-docs.readthedocs.io')
+end
+
+function testGECKOInstallerFilterIgnoresFoldersAboveGECKO_tc0992(testCase)
+    % GECKO is in <tmp>/mydocs/GECKO: "doc" is in the name of a folder above
+    % it, which must not remove every path. Below the root, the folders
+    % .git, .github, doc and tutorials are left out with what they hold, and
+    % root, src and src/a stay.
+    base = tempname;
+    root = fullfile(base, 'mydocs', 'GECKO');
+    mkdir(fullfile(root, 'src', 'a'));
+    for name = {'.git', '.github', 'tutorials', 'doc'}
+        mkdir(fullfile(root, name{1}, 'sub'));
+    end
+    testCase.addTeardown(@() rmdir(base, 's'))
+    paths = GECKOInstaller.GetFilteredSubPaths(root, GECKOInstaller.FILE_FILTER);
+    expected = {root, fullfile(root, 'src'), fullfile(root, 'src', 'a')};
+    verifyEqual(testCase, sort(strsplit(paths, pathsep)), sort(expected))
 end

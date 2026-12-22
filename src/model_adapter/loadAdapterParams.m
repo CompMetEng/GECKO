@@ -8,7 +8,11 @@ function params = loadAdapterParams(tomlFile)
 % not given get the default listed there, which is geckopy's default.
 % A key that is not known is an error, also inside [evotune.source_groups],
 % [[kcat_assignment.stage]] and [kcat_sources.<name>]; the keys of a kcat
-% source are those that updateKcatSources reads.
+% source are those that updateKcatSources reads. So is a value of the wrong
+% type (text for a number, a number for text, a single value for a list),
+% with a message that names the key. The identifiers kegg.id and uniprot.id
+% also accept a whole number, which is stored as text.
+% conv_gem and org_name are required.
 %
 % Parameters
 % ----------
@@ -54,6 +58,12 @@ map = adapterParameterMap();
 known = map.tomlKey;
 checkKnownKeys(data, '', known, tomlFile);
 checkNested(data, tomlFile);
+for required = {'conv_gem', 'org_name'}
+    if ~isfield(data, required{1})
+        error('GECKO:loadAdapterParams', '%s: %s is required in model_adapter.toml', ...
+            tomlFile, required{1});
+    end
+end
 
 params = struct();
 params.path = projectPath;
@@ -63,6 +73,9 @@ for k = 1:numel(map.tomlKey)
         continue
     end
     [found, value] = getDotted(data, key);
+    if found
+        value = checkValue(key, value, tomlFile);
+    end
     if ~found
         if ~map.hasDefault(k)
             continue
@@ -146,9 +159,83 @@ for k = 1:numel(fields)
         if isstruct(s.(fields{k})) && ~any(strcmp(key, known))
             checkKnownKeys(s.(fields{k}), key, known, tomlFile);
         end
+        if ~isstruct(s.(fields{k})) && ~any(strcmp(key, known))
+            error('GECKO:loadAdapterParams', '%s: %s must be a table in model_adapter.toml', ...
+                tomlFile, key);
+        end
         continue
     end
     unknownKey(key, tomlFile);
+end
+end
+
+function value = checkValue(key, value, tomlFile)
+% The type of the value of a key: number, integer, true/false, text, or an
+% identifier (text, or a whole number that becomes text).
+kinds = {'project_format', 'integer'; 'conv_gem', 'text'; 'org_name', 'text'; ...
+    'sigma', 'number'; 'p_tot', 'number'; 'f', 'number'; 'gr_exp', 'number'; ...
+    'c_source', 'text'; 'bio_rxn', 'text'; 'enzyme_comp', 'text'; ...
+    'kegg.id', 'identifier'; 'kegg.gene_id', 'text'; ...
+    'uniprot.type', 'text'; 'uniprot.id', 'identifier'; 'uniprot.gene_id_field', 'text'; ...
+    'uniprot.reviewed', 'logical'; 'complex.taxonomic_id', 'integer'; ...
+    'spontaneous.name_contains', 'text'; 'spontaneous.file', 'text'; ...
+    'evotune.sigma0_log_default', 'number'; 'evotune.rmse_threshold', 'number'; ...
+    'evotune.max_generations', 'integer'; 'evotune.max_growth_weight', 'number'; ...
+    'evotune.prior_penalty_weight', 'number'; 'evotune.tie_isozymes', 'logical'; ...
+    'okp.handle_long_sequences', 'text'; 'okp.include_similarity_columns', 'logical'; ...
+    'okp.canonicalize_substrates', 'logical'; 'kcat_assignment.preset', 'text'; ...
+    'kcat_assignment.isozymes', 'logical'; 'kcat_assignment.standard', 'logical'; ...
+    'matlab.make_model_anaerobic', 'text'; 'matlab.change_protein_biomass', 'text'};
+row = find(strcmp(kinds(:, 1), key));
+if isempty(row)
+    return
+end
+kind = kinds{row, 2};
+if strcmp(kind, 'identifier')
+    if isnumeric(value) && isscalar(value) && isfinite(value) && value == round(value) && value >= 0
+        value = sprintf('%.0f', value);
+        return
+    end
+    kind = 'text';
+end
+checkType(value, kind, key, tomlFile);
+if strcmp(key, 'uniprot.type') && ~any(strcmp(value, {'taxonomy', 'proteome'}))
+    error('GECKO:loadAdapterParams', '%s: %s must be taxonomy or proteome', tomlFile, key);
+end
+end
+
+function checkType(value, kind, key, tomlFile)
+% Stops with the key and the expected type when the value is of another type.
+switch kind
+    case 'number'
+        ok = isnumeric(value) && isscalar(value);
+        expected = 'a number';
+    case 'integer'
+        ok = isnumeric(value) && isscalar(value) && isfinite(value) && value == round(value);
+        expected = 'a whole number';
+    case 'logical'
+        ok = islogical(value) && isscalar(value);
+        expected = 'true or false';
+    case 'text'
+        ok = ischar(value) && (isrow(value) || isempty(value));
+        expected = 'text';
+    case 'text list'
+        ok = iscell(value) && all(cellfun(@(x) ischar(x), value));
+        expected = 'a list of text';
+end
+if ~ok
+    if ischar(value)
+        found = 'text';
+    elseif islogical(value)
+        found = 'true or false';
+    elseif isnumeric(value) && isscalar(value)
+        found = 'a number';
+    elseif isstruct(value)
+        found = 'a table';
+    else
+        found = 'a list';
+    end
+    error('GECKO:loadAdapterParams', '%s: %s must be %s, found %s', tomlFile, key, expected, found);
 end
 end
 
@@ -206,6 +293,17 @@ if isfield(data, 'kcat_assignment') && isfield(data.kcat_assignment, 'stage')
     for k = 1:numel(stages)
         checkKeys(stages(k), {'action', 'sources', 'criteria', 'top_origin_limit', ...
             'bottom_origin_limit', 'wildcard_limit'}, 'kcat_assignment.stage', tomlFile);
+        stageKinds = {'action', 'text'; 'sources', 'text list'; 'criteria', 'text'; ...
+            'top_origin_limit', 'integer'; 'bottom_origin_limit', 'integer'; ...
+            'wildcard_limit', 'integer'};
+        for f = 1:size(stageKinds, 1)
+            % A field that this element does not set is empty in a struct array.
+            if isfield(stages, stageKinds{f, 1}) && ~(isnumeric(stages(k).(stageKinds{f, 1})) ...
+                    && isempty(stages(k).(stageKinds{f, 1})))
+                checkType(stages(k).(stageKinds{f, 1}), stageKinds{f, 2}, ...
+                    ['kcat_assignment.stage.' stageKinds{f, 1}], tomlFile);
+            end
+        end
     end
 end
 if isfield(data, 'kcat_sources') && isstruct(data.kcat_sources)

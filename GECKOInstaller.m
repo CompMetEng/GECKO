@@ -61,7 +61,10 @@ classdef GECKOInstaller
             splitPaths = strsplit(paths, pathSep);
             %remove the last, it is empty
             splitPaths = splitPaths(1,1:end-1);
-            matches = regexp(splitPaths, filter_, 'match');
+            % The filter applies to the folders below path_, not to the
+            % folders that hold GECKO.
+            relPaths = cellfun(@(p) p(numel(path_)+1:end), splitPaths, 'UniformOutput', false);
+            matches = regexp(relPaths, filter_, 'match');
             okPaths = cellfun(@isempty, matches);
             pathsLeft = splitPaths(1,okPaths);
             newPaths = char(join(pathsLeft, pathSep));
@@ -131,11 +134,7 @@ classdef GECKOInstaller
                     newVer=strtrim(webread('https://raw.githubusercontent.com/CompMetEng/GECKO/main/version.txt'));
                     if GECKOInstaller.isOlderVersion(currVer, newVer)
                         fprintf(', newer version %s is available',newVer)
-                        if hasGit
-                            fprintf('\nRun git pull in your favourite git client to update GECKO\n');
-                        else
-                            fprintf('\nInstructions on how to upgrade <a href="https://gecko-docs.readthedocs.io/en/latest/installation/">here</a>\n');
-                        end
+                        fprintf('\n%s\n', GECKOInstaller.updateInstructions(hasGit));
                     else
                         fprintf('\n');
                     end
@@ -149,20 +148,29 @@ classdef GECKOInstaller
     end
 
     methods (Static, Hidden)
+        function text = updateInstructions(hasGit)
+            % updateInstructions  How to update a GECKO that is a git clone
+            % (hasGit true) or a downloaded copy (false).
+            if hasGit
+                text = 'Run git pull in your favourite git client to update GECKO';
+            else
+                text = 'Instructions on how to upgrade <a href="https://gecko-docs.readthedocs.io/en/latest/installation/">here</a>';
+            end
+        end
+
         function older = isOlderVersion(ver, refVer)
             % isOlderVersion  True if version string ver precedes refVer.
             % Compares major.minor.patch numerically, from major down to
-            % the first number that differs. A pre-release suffix on the
-            % patch number (e.g. 4.0.0b1) ranks before the release itself
-            % (4.0.0); two pre-releases of one release compare as equal.
+            % the first number that differs. Pre-releases of one release
+            % come before the release itself (4.0.0b1 before 4.0.0) and
+            % are ordered by type (a, b, rc) and then by number, so
+            % 4.0.0b2 is older than 4.0.0b10 and 4.0.0rc1.
             [verNum, verPre] = GECKOInstaller.parseVersion(ver);
             [refNum, refPre] = GECKOInstaller.parseVersion(refVer);
-            firstDiff = find(verNum ~= refNum, 1);
-            if isempty(firstDiff)
-                older = verPre && ~refPre;
-            else
-                older = verNum(firstDiff) < refNum(firstDiff);
-            end
+            verKey = [verNum verPre];
+            refKey = [refNum refPre];
+            firstDiff = find(verKey ~= refKey, 1);
+            older = ~isempty(firstDiff) && verKey(firstDiff) < refKey(firstDiff);
         end
 
         function release = releaseOf(ver)
@@ -172,9 +180,11 @@ classdef GECKOInstaller
             release = sprintf('%d.%d.%d', num);
         end
 
-        function [num, isPre] = parseVersion(ver)
-            % parseVersion  Leading numbers of major.minor.patch, and
-            % whether the patch number carries a pre-release suffix.
+        function [num, pre] = parseVersion(ver)
+            % parseVersion  Leading numbers of major.minor.patch, and the
+            % rank of the pre-release suffix of the patch number as
+            % [type number]: type 1, 2 and 3 for a, b and rc (0 for any
+            % other suffix), Inf for a release without suffix.
             parts = strsplit(strtrim(char(ver)), '.');
             parts(end+1:3) = {'0'};
             num = zeros(1,3);
@@ -184,11 +194,26 @@ classdef GECKOInstaller
                     num(i) = str2double(lead);
                 end
             end
-            isPre = ~isempty(regexp(parts{3}, '^\d*[^\d]', 'once'));
+            if ~isempty(regexp(parts{3}, '^\d*$', 'once'))
+                pre = [Inf 0];
+                return
+            end
+            suffix = regexprep(parts{3}, '^\d*[-_]?', '');
+            tok = regexp(lower(suffix), '^([a-z]*)(\d*)', 'tokens', 'once');
+            type = find(strcmp(tok{1}, {'a', 'b', 'rc'}));
+            if isempty(type)
+                type = 0;
+            end
+            number = str2double(tok{2});
+            if isnan(number)
+                number = 0;
+            end
+            pre = [type number];
         end
     end
 
     properties (Constant)
-        FILE_FILTER = '.*\.git|\.idea|tutorials.*|\.github|_MACOSX|doc';
+        % Folders left out of the path, by name, below the GECKO root.
+        FILE_FILTER = '(^|[\\/])(\.git|\.idea|tutorials|\.github|_MACOSX|doc)([\\/]|$)';
     end
 end
