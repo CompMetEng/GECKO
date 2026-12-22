@@ -152,6 +152,12 @@ if isempty(modelAdapter)
 end
 params = modelAdapter.params;
 
+% Without a condition, the target can only come from the adapter: stop before
+% the model is changed
+if isempty(desiredGrowthRate) && isempty(p.condition)
+    desiredGrowthRate = adapterGrowthRate(params);
+end
+
 kcatList = [];
 m = model;
 [m, constraints, conditionGrowth] = constrainModel(m, p, modelAdapter);
@@ -160,10 +166,7 @@ if isempty(desiredGrowthRate)
     desiredGrowthRate = conditionGrowth;
 end
 if isempty(desiredGrowthRate) || isnan(desiredGrowthRate)
-    if ~isfield(params, 'gR_exp') || isempty(params.gR_exp)
-        error('GECKO:grExpNotSet', 'gr_exp is not set in model_adapter.toml')
-    end
-    desiredGrowthRate = params.gR_exp;
+    desiredGrowthRate = adapterGrowthRate(params);
 end
 m.c = double(strcmp(m.rxns, params.bioRxn));% Make sure that growth is maximized
 if constrained && verbose
@@ -328,6 +331,13 @@ if p.flag
         printOrange(['The tuned kcats were not compared with the known kcats: ' escapeFormat(err.message) '\n']);
     end
 end
+end
+
+function growthRate = adapterGrowthRate(params)
+if ~isfield(params, 'gR_exp') || isempty(params.gR_exp)
+    error('GECKO:grExpNotSet', 'gr_exp is not set in model_adapter.toml')
+end
+growthRate = params.gR_exp;
 end
 
 function [m, constraints, growth] = constrainModel(m, p, modelAdapter)

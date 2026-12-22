@@ -241,7 +241,7 @@ function testsaveECModel_tc0009(testCase)
     % reloaded model matches the original, then verifies loadConventionalGEM
     % reproduces the underlying conventional GEM, aside from the
     % annotation/date/description/version fields it does not restore and the
-    % geneShortNames field it adds.
+    % geneShortNames field, which depends on the RAVEN version.
     geckoPath = findGECKOroot;
     adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM', 'TestGEMAdapter.m'));
     model = getGeckoTestModel();
@@ -257,7 +257,9 @@ function testsaveECModel_tc0009(testCase)
     % Test loading of conventional GEM
     evalc('loadedModel = loadConventionalGEM('''',adapter);'); % Avoid throwing or warnings
     model=rmfield(model,{'annotation','date','description','version'});
-    model.geneShortNames=model.genes;
+    if isfield(loadedModel,'geneShortNames')
+        loadedModel=rmfield(loadedModel,'geneShortNames');
+    end
     verifyEqual(testCase, model, loadedModel)
 end
 
@@ -2530,6 +2532,11 @@ function testEcFSEOFSelectsTargetsByCorrelation_tc0100(testCase)
     % The default corrThreshold is 0.9
     sameAsDefault = ecFSEOF(ecModel, 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter, 'corrThreshold', 0.9);
     verifyEqual(testCase, sameAsDefault.rxnTargets, fseof.rxnTargets)
+
+    % A model without short gene names leaves the names empty
+    unnamed = ecFSEOF(rmfield(ecModel, 'geneShortNames'), 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter);
+    verifyEqual(testCase, unnamed.geneTargets(:,1), fseof.geneTargets(:,1))
+    verifyTrue(testCase, all(cellfun(@isempty, unnamed.geneTargets(:,2))))
 
     % The correlation of a reaction cannot exceed 1: a threshold above 1 gives no targets
     none = ecFSEOF(ecModel, 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter, 'corrThreshold', 1.5);
