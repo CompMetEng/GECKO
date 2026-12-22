@@ -274,10 +274,10 @@ ec = strtrim(parts{1});
 end
 
 function base = baseReactionLocal(rxnId)
-% Same one-line split as isozymeTieMap's local baseReaction. Kept as a
-% local duplicate rather than exported from isozymeTieMap.m, since
-% MATLAB only exposes a file's first function to other files and this is
-% its only caller here.
+% The reaction an ec.rxns entry belongs to: the isozyme suffix _EXP_<n> of a
+% full model and the ###_ prefix of a light model removed. Local to this
+% file, since MATLAB only exposes the first function of a file to other
+% files.
 parts = strsplit(rxnId, '_EXP_');
-base = parts{1};
+base = regexprep(parts{1}, '^\d{3}_', '');
 end
