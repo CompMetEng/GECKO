@@ -47,7 +47,7 @@ function fseof = ecFSEOF(model,prodTargetRxn,csRxn,varargin)
 %
 % - alpha : target production used for enforced objective limits (from minimum to maximum production).
 % - v_matrix : fluxes for each target reaction predicted and each alpha.
-% - rxnTargets : a list with all reactions whose absolute flux is correlated with the enforced production, with an absolute correlation of at least corrThreshold. Contains ID, name, slope, gene rule, and equation. The slope is the absolute slope of the regression of the absolute flux on the enforced production flux. The list is ordered by the product of slope and correlation, highest first.
+% - rxnTargets : a list with all reactions whose absolute flux is correlated with the enforced production, with an absolute correlation of at least corrThreshold. Contains ID, name, slope, gene rule, equation, and action (OE, KD or KO). The slope is the absolute slope of the regression of the absolute flux on the enforced production flux. The list is ordered by the product of slope and correlation, highest first.
 % - transportTargets : the same for transport reactions.
 % - geneTargets : a list with all genes of the targets. Contains gene, shortName, slope, action, and essentiality.
 %
@@ -56,6 +56,11 @@ function fseof = ecFSEOF(model,prodTargetRxn,csRxn,varargin)
 % included when it has a gene rule, as its flux follows the enforced
 % production by definition. The reactions that draw enzyme usage
 % (usage_prot_*) take part in the classification and are not reported.
+% Gene essentiality is tested by blocking the usage reactions of the enzymes of
+% a gene (usage_prot_*). A light ecModel has none, so there ecFSEOF gives a
+% warning, the essentiality of all genes is left empty and a gene with several
+% actions is knocked out (KO) when it has no OE. geckopy's ec_fseof does the
+% same.
 % A reaction is over expressed (OE) when its flux increases with production,
 % knocked out (KO) when it decreases and is at most 1e-8 at the last step,
 % and knocked down (KD) when it decreases otherwise.
@@ -230,19 +235,25 @@ rxnGeneM          = rxnGeneM(:,sum(rxnGeneM,1) > 0);
 target_type_genes = cell(size(genes));
 essentiality      = cell(size(genes));
 
-% Validate for gene essentiality
+% Validate for gene essentiality. A light ecModel has no usage reactions to block.
+if model.ec.geckoLight && ~isempty(genes)
+    warning('ecFSEOF:noEssentiality', ['The ecModel is a light model, which has no enzyme usage reactions: ' ...
+        'the essentiality of the genes is not determined and left empty.'])
+end
 PB = progressReport(numel(genes), 'Checking for gene essentiality');
 for i = 1:numel(genes)
     PB.count;
 
-    % Block protein usage to KO al the reactions associated to it.
-    usage_rxn_idx = strcmpi(model.ec.genes, genes{i});
-    usage_rxn = strcat('usage_prot_', model.ec.enzymes(usage_rxn_idx));
-    tempModel = setParam(model, 'eq', usage_rxn, 0);
-    solKO     = solveLP(tempModel);
-    % Check if no feasible solution was found
-    if solKO.stat == -1 || solKO.x(bioRxnIdx) < 1e-8
-        essentiality(i) = {'essential'};
+    if ~model.ec.geckoLight
+        % Block protein usage to KO al the reactions associated to it.
+        usage_rxn_idx = strcmpi(model.ec.genes, genes{i});
+        usage_rxn = strcat('usage_prot_', model.ec.enzymes(usage_rxn_idx));
+        tempModel = setParam(model, 'eq', usage_rxn, 0);
+        solKO     = solveLP(tempModel);
+        % Check if no feasible solution was found
+        if solKO.stat == -1 || solKO.x(bioRxnIdx) < 1e-8
+            essentiality(i) = {'essential'};
+        end
     end
 
     % Since a gene can be involved in multiple reactions, multiple
@@ -301,6 +312,7 @@ if isempty(rxnIdx)
 else
     fseof.rxnTargets(:,5) = constructEquations(model,rxnIdx);
 end
+fseof.rxnTargets(:,6) = target_type(:);
 
 % Identify transport reactions; defined as reactions involving (at least) 
 % one metabolite name in more than one compartment. 
@@ -343,7 +355,7 @@ if outputFile
 
     % Write file with rxn targets
     writetable(cell2table(fseof.rxnTargets, ...
-        'VariableNames', {'rxn_IDs' 'rxnNames' 'slope' 'grRules' 'rxn_formula'}), ...
+        'VariableNames', {'rxn_IDs' 'rxnNames' 'slope' 'grRules' 'rxn_formula' 'action'}), ...
         fullfile(filePath, 'ecFSEOF_rxns.tsv'), ...
         'FileType', 'text', ...
         'Delimiter', '\t', ...
@@ -351,7 +363,7 @@ if outputFile
 
     % Write file with transport targets
     writetable(cell2table(fseof.transportTargets, ...
-        'VariableNames', {'rxn_IDs' 'rxnNames' 'slope' 'grRules' 'rxn_formula'}), ...
+        'VariableNames', {'rxn_IDs' 'rxnNames' 'slope' 'grRules' 'rxn_formula' 'action'}), ...
         fullfile(filePath, 'ecFSEOF_transporter.tsv'), ...
         'FileType', 'text', ...
         'Delimiter', '\t', ...

@@ -151,6 +151,77 @@ function testPositionalArguments_tc0770(testCase)
     verifyNotEmpty(testCase, byPosition.rxns)
 end
 
+function testLightTuningIncreasesOnlyTheRowThatSetsTheCost_tc0969(testCase)
+    % Only R2 carries flux (R3 and R4 are closed); it has the isozyme rows 001_R2 (G1 and
+    % G2) and 002_R2 (G3). The enzyme cost of R2 is the lowest MW/kcat of the two rows,
+    % which sets the constraint. One step increases the kcat of that row by 10 and leaves
+    % the other row, and the reverse rows, as they were; the reaction is reported with the
+    % row that changed.
+    adapter = getAdapter();
+    adapter.params.bioRxn = 'R5';
+    model = loadConventionalGEM('modelAdapter', adapter);
+    model = setBounds(model, 'R3', 0, 0);
+    model = setBounds(model, 'R4', 0, 0);
+    ecModel = makeEcModel(model, true, adapter);
+    ecModel = getECfromGEM(ecModel);
+    kcats = {'001_R2', 0.05; '002_R2', 0.08; '001_R2_REV', 0.05; '002_R2_REV', 0.08; '001_R5', 200};
+    for k = 1:size(kcats, 1)
+        j = strcmp(ecModel.ec.rxns, kcats{k,1});
+        ecModel.ec.kcat(j) = kcats{k,2};
+        ecModel.ec.source(j) = {'manual'};
+    end
+    ecModel = applyKcatConstraints(ecModel);
+    ecModel = setProtPoolSize(ecModel, [], [], [], adapter);
+    ecModel.c = double(strcmp(ecModel.rxns, 'R5'));
+    growth = solveLP(ecModel).f;
+    rows = [find(strcmp(ecModel.ec.rxns, '001_R2')), find(strcmp(ecModel.ec.rxns, '002_R2'))];
+    cost = (ecModel.ec.rxnEnzMat(rows,:) * ecModel.ec.mw) ./ ecModel.ec.kcat(rows);
+    [~, k] = min(cost);
+    cheapest = rows(k);
+    other = rows(3-k);
+    [out, tuned] = sensitivityTuning(ecModel, 'desiredGrowthRate', growth*1.01, 'modelAdapter', adapter, ...
+        'verbose', false, 'flag', false);
+    verifyEqual(testCase, out.ec.kcat(cheapest), ecModel.ec.kcat(cheapest)*10, 'RelTol', 1e-12)
+    verifyEqual(testCase, out.ec.kcat(other), ecModel.ec.kcat(other))
+    verifyEqual(testCase, out.ec.kcat, [ecModel.ec.kcat(1:cheapest-1); ecModel.ec.kcat(cheapest)*10; ecModel.ec.kcat(cheapest+1:end)], 'RelTol', 1e-12)
+    verifyEqual(testCase, tuned.rxns, {'R2'})
+    verifyEqual(testCase, tuned.oldKcat, ecModel.ec.kcat(cheapest))
+    verifyEqual(testCase, tuned.newKcat, ecModel.ec.kcat(cheapest)*10, 'RelTol', 1e-12)
+end
+
+function testConditionWithoutOxygenAndWithoutHookWarns_tc0967(testCase)
+    % Condition 1 has an oxygen flux of 0, and the TOML adapter has no
+    % make_model_anaerobic: the tuning warns, and the warning names the condition and the key.
+    [ecModel, adapter] = tuningModel(false);
+    folder = tempname; mkdir(folder);
+    testCase.addTeardown(@() rmdir(folder, 's'));
+    convertAdapterToToml(adapter, fullfile(folder, 'model_adapter.toml'));
+    tomlAdapter = TomlAdapter(fullfile(folder, 'model_adapter.toml'));
+    data = experimentData(50, 0);
+    data.fluxData.exchMets = {'e1', 'oxygen'};
+    lastwarn('');
+    try
+        sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, 'modelAdapter', tomlAdapter, ...
+            'verbose', false, 'flag', false);
+    catch
+    end
+    [msg, id] = lastwarn;
+    verifyEqual(testCase, id, 'sensitivityTuning:noAnaerobicHook')
+    verifySubstring(testCase, msg, 'condition 1 (e1)')
+    verifySubstring(testCase, msg, 'make_model_anaerobic')
+
+    % An adapter class that keeps the makeModelAnaerobic of ModelAdapter
+    lastwarn('');
+    try
+        sensitivityTuning(ecModel, 'condition', 1, 'experimentData', data, 'modelAdapter', adapter, ...
+            'verbose', false, 'flag', false);
+    catch
+    end
+    [msg, id] = lastwarn;
+    verifyEqual(testCase, id, 'sensitivityTuning:noAnaerobicHook')
+    verifySubstring(testCase, msg, 'makeModelAnaerobic')
+end
+
 function data = experimentData(grRate, exportFlux)
 % One condition whose carbon source is the metabolite e1 (exchange S1) with
 % an uptake of 100, and a measured export of e2 (exchange S2).

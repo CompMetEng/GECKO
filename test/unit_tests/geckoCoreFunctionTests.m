@@ -3318,7 +3318,6 @@ function testRemovedGECKO3FunctionsNameTheirReplacement_tc0731(testCase)
     end
 end
 
-
 function testKcatsFromOKPAssignsToPairsOfTheInput_tc0865(testCase)
     % Ra: A + ATP -> B + ADP and Rb: ATP -> C share one enzyme. ATP and ADP
     % are a currency pair, so the input has only A for Ra and ATP for Rb. The
@@ -3436,4 +3435,55 @@ end
 
 function lines = readLines(file)
     lines = strsplit(strtrim(fileread(file)), newline)';
+end
+
+function testEcFSEOFOfALightModelLeavesEssentialityEmpty_tc0966(testCase)
+    % A light ecModel has no usage_prot_* reactions to block, so the essentiality of
+    % the genes is not determined: ecFSEOF warns and the essentiality column is empty
+    % for every gene.
+    geckoPath = findGECKOroot;
+    adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM', 'TestGEMAdapter.m'));
+    model = getGeckoTestModel();
+    model.geneShortNames = model.genes;
+    ecModel = makeEcModel(model, true, adapter);
+    ecModel = getECfromGEM(ecModel);
+    ecModel.ec.kcat(:) = 100;
+    ecModel.ec.source(:) = {'manual'};
+    ecModel = applyKcatConstraints(ecModel);
+    ecModel = setProtPoolSize(ecModel, [], [], [], adapter);
+    adapter.params.bioRxn = 'R5';
+    lastwarn('');
+    fseof = ecFSEOF(ecModel, 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter);
+    [~, id] = lastwarn;
+    verifyEqual(testCase, id, 'ecFSEOF:noEssentiality')
+    verifyNotEmpty(testCase, fseof.geneTargets)
+    verifyTrue(testCase, all(cellfun(@isempty, fseof.geneTargets(:,5))))
+end
+
+function testEcFSEOFReactionTablesHaveTheAction_tc0968(testCase)
+    % The reaction tables have the action (OE, KD or KO) of each reaction as sixth
+    % column, as the gene table has it. With R3 enforced, the flux of R5 falls as
+    % the enzyme pool goes to R3 (KD), and the flux of R3 follows the enforced flux (OE).
+    geckoPath = findGECKOroot;
+    adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM', 'TestGEMAdapter.m'));
+    model = getGeckoTestModel();
+    model.geneShortNames = model.genes;
+    ecModel = makeEcModel(model, false, adapter);
+    ecModel = getECfromGEM(ecModel);
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R2_EXP_1')) = 50;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R2_EXP_2')) = 10;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R2_REV_EXP_1')) = 50;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R2_REV_EXP_2')) = 10;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R3')) = 20;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R5')) = 100;
+    ecModel.ec.source(:) = {'manual'};
+    ecModel = applyKcatConstraints(ecModel);
+    ecModel = setProtPoolSize(ecModel, [], [], [], adapter);
+    adapter.params.bioRxn = 'R5';
+    fseof = ecFSEOF(ecModel, 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter);
+    verifyEqual(testCase, size(fseof.rxnTargets, 2), 6)
+    verifyEqual(testCase, size(fseof.transportTargets, 2), 6)
+    verifyTrue(testCase, all(ismember(fseof.rxnTargets(:,6), {'OE','KD','KO'})))
+    verifyEqual(testCase, fseof.rxnTargets{strcmp(fseof.rxnTargets(:,1), 'R3'), 6}, 'OE')
+    verifyTrue(testCase, any(ismember(fseof.rxnTargets{strcmp(fseof.rxnTargets(:,1), 'R5'), 6}, {'KD','KO'})))
 end

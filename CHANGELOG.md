@@ -8,6 +8,9 @@
 * Raise `kcatAssignment:config` for a select stage that lists `brenda`, `sabio_rk` or an unknown `database_` tier; the BRENDA rows are read through `database_exact`, `database_top` and `database_bottom` (was: the stage selected nothing, without a message).
 * Raise `collectKcats:noKcat`, which names the `data/kcats` folder, when `standard` is true and no source file gave a kcat for any reaction (was: every kcat was NaN with the source `standard`).
 * Raise `applyKcatConstraints:unknownReaction` for an identifier in `updateRxns` that is not in `model.ec.rxns` of a full model (was: the identifier was ignored).
+* Stop `cmaesKcatTuning` and `tunePriorPenaltyWeight` with an error when the screen finds no kcat with an effect, and return an empty mask with a warning from `selectTunableMask` (was: every kcat became tunable).
+* Raise an error in `bestParsimonious` when every RMSE is NaN (was: an empty structure).
+* Add the action (OE, KD or KO) as sixth column of `fseof.rxnTargets` and `fseof.transportTargets` of `ecFSEOF`, and as column `action` of `ecFSEOF_rxns.tsv` and `ecFSEOF_transporter.tsv` (was: five columns).
 
 ### Fixes
 
@@ -68,6 +71,12 @@
 * Keep the measured value of a UniProt ID that is also in a row without a value in `fillEnzConcs`, and warn with `fillEnzConcs:differentValues` for different measured values (was: the last row, also when it had no value).
 * Name `relaxEnzConcs` in the warning of `flexibilizeEnzConcs` for a model without a solution, which `relaxEnzConcs` can relax.
 * Document in `flexibilizeEnzConcs` that the growth rate of the returned bounds can be up to 0.25 % below `expGrowth`.
+* Give the flux of `mapRxnsToConv` and the range of `ecFVA` for a reaction that only runs backwards in the conventional model (lb < 0, ub <= 0) in the direction of that model, and return such reactions as fourth output of `mapRxnsToConv` (was: the sign of the ecModel, where `makeEcModel` stores the reaction turned round).
+* Tie the isozyme rows of a light ecModel (`001_R2`, `002_R2`) in `isozymeTieMap` (was: never tied).
+* Leave the essentiality of the genes of `ecFSEOF` empty for a light ecModel, with a warning (was: a search for `usage_prot_*` reactions that do not exist, without a message).
+* Solve only the reactions of `model` in `ecFVA` (was: also `usage_prot_*` and `prot_pool_exchange`, which are not returned).
+* Increase only the isozyme row of a light ecModel that sets the enzyme cost of the reaction in `sensitivityTuning`, and report that row (was: all rows of the reaction were multiplied and the first was reported).
+* Warn in `sensitivityTuning` when a condition has an oxygen flux of 0 and the TOML adapter has no `make_model_anaerobic`, or the adapter class no `makeModelAnaerobic`, naming the condition (was: no message).
 
 ## 4.0.0b3 (2026-11-23)
 

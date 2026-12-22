@@ -44,9 +44,9 @@ gather_kcats/convertCustomKcats.m	tc0091, tc0092, tc0094, tc0725
 change_model/upgradeEcModel.m	tc0093, tc0094, tc0099	
 io/loadProtData.m	tc0101, tc0102, tc0260, tc0298, tc0299, tc0313, tc0933	
 change_model/addNewRxnsToEC.m	tc0211, tc0232, tc0237, tc0500, tc0803, tc0804	
-change_model/mapRxnsToConv.m	tc0213	
-flux_analysis/ecFVA.m	tc0214	
-flux_analysis/ecFSEOF.m	tc0100, tc0236, tc0706	
+change_model/mapRxnsToConv.m	tc0213, tc0960	
+flux_analysis/ecFVA.m	tc0214, tc0961	
+flux_analysis/ecFSEOF.m	tc0100, tc0236, tc0706, tc0966, tc0968	
 limit_proteins/calculateFfactor.m	tc0502	
 limit_proteins/constrainEnzConcs.m	tc0503, tc0296, tc0297, tc0716	
 limit_proteins/constrainFluxData.m	tc0505	
@@ -71,13 +71,15 @@ download_databases/fetchBrendaAsset.m	tc0085
 download_databases/downloadKEGG.m	tc0843	
 download_databases/downloadUniProt.m	tc0842	
 download_databases/loadDatabases.m	Called from getECfromDatabase - tested when that function is tested., tc0729
-kcat_tuning/evotune/bestParsimonious.m	tc0600
+kcat_tuning/evotune/bestParsimonious.m	tc0600, tc0963
+kcat_tuning/evotune/isozymeTieMap.m	tc0962	
+kcat_tuning/evotune/selectTunableMask.m	tc0964, tc0965	
 kcat_tuning/evotune/*	Has only been tested by running it manually, not tested by test cases
 kcat_tuning/evotune/loadEvotuneData.m	tc0601, tc0602, tc0604
 kcat_tuning/evotune/*	resolveTunableContext by tc0312, tc0719; the evotune:noData check of cmaesKcatTuning and screenKcatLeverage by tc0709; the rest has only been tested by running it manually, not tested by test cases
 kcat_tuning/evotune/evotuneScore.m	not tested by a test case; the conditions, the distance and the carbon weights it calls are tested in RAVEN (tExperiments)
 kcat_tuning/findTopLimitations.m	Not explicitly tested - The code has existed for a long time
-kcat_tuning/sensitivityTuning.m	tcm0001, tc0251, tc0253, tc0254
+kcat_tuning/sensitivityTuning.m	tcm0001, tc0251, tc0253, tc0254, tc0967, tc0969
 kcat_tuning/sigmaFitter.m	tc0020, tc0255, tc0710
 kcat_tuning/topUsedEnzymes.m	Not explicitly tested - The code has existed for a long time	Not sure this works anymore - written for the old model structure?
 limit_proteins/constrainProtConcs.m	tc0013	
