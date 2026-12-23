@@ -20,7 +20,8 @@ function [model, flexEnz] = relaxEnzConcs(model, varargin)
 % ----------
 % model : struct
 %     a full ecModel with model.ec.concs filled and the concentrations
-%     applied as upper bounds (fillEnzConcs and constrainEnzConcs).
+%     applied as upper bounds (fillEnzConcs and constrainEnzConcs). A light
+%     ecModel, which has no usage reactions, raises relaxEnzConcs:geckoLight.
 %
 % Name-Value Arguments
 % --------------------
@@ -122,6 +123,10 @@ if isempty(expGrowth) || isempty(bioRxn)
         bioRxn = params.bioRxn;
     end
 end
+if isfield(model.ec, 'geckoLight') && model.ec.geckoLight
+    error('relaxEnzConcs:geckoLight', ...
+        'relaxEnzConcs requires a full ecModel: a light ecModel has no usage_prot_<id> reactions.')
+end
 bioIdx  = getIndexes(model, bioRxn, 'rxns');
 poolIdx = find(strcmp(model.rxns, 'prot_pool_exchange'));
 if isempty(poolIdx)
@@ -169,11 +174,11 @@ end
 % usage - scale * x <= base, and pool - poolCap * xPool <= poolCap
 nRxns = numel(model.rxns);
 nMets = numel(model.mets);
-poolCap = model.ub(poolIdx);
+poolCap = min(model.ub(poolIdx), 1000);
 lp = model;
 lp.ub(usageIdx) = 1000;
 lp.ub(poolIdx) = 1000;
-lp.lb(bioIdx) = expGrowth;
+lp.lb(bioIdx) = max(model.lb(bioIdx), expGrowth);
 lp.ub(bioIdx) = max(model.ub(bioIdx), expGrowth);
 foldCols = nRxns + (1:nUnits)';
 poolCol = nRxns + nUnits + 1;

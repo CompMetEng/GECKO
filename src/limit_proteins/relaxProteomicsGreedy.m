@@ -41,6 +41,7 @@ function [result, model] = relaxProteomicsGreedy(model, varargin)
 %       iteration (0-based), relaxedUniprot, growthBefore, growthAfter,
 %       shadowPrice.
 %     - finalGrowth : objective value when the loop stopped.
+%       -Inf when the model has no optimal solution.
 %     - converged : true iff finalGrowth >= minimalGrowth.
 % model : struct
 %     the ecModel with the usage_prot_<id> upper bounds of the relaxed
@@ -58,6 +59,11 @@ function [result, model] = relaxProteomicsGreedy(model, varargin)
 % trade-off is that it fully unconstrains each selected enzyme with no
 % tighten-back pass, so the result is looser (less proteomics-faithful).
 %
+% A model without an optimal solution has no shadow prices to rank the
+% enzymes by: the warning relaxProteomicsGreedy:infeasible is given, no enzyme
+% is relaxed and converged is false. relaxEnzConcs also relaxes the enzymes of
+% such a model.
+%
 % There are two distinct non-convergence outcomes: running out of
 % eligible candidates before reaching minimalGrowth returns normally with
 % converged=false; making maxIterations relaxations without reaching
@@ -65,7 +71,7 @@ function [result, model] = relaxProteomicsGreedy(model, varargin)
 %
 % See also
 % --------
-% flexibilizeEnzConcs, getEnzymeBottlenecks
+% flexibilizeEnzConcs, relaxEnzConcs, getEnzymeBottlenecks
 
 p = parseRAVENargs(varargin, {'minimalGrowth', []; 'enzymeSet', []; ...
     'maxIterations', []; 'defaultUpperBound', []});
@@ -120,7 +126,7 @@ else
 end
 
 it = 0;
-while growth < minimalGrowth && ~isempty(candidates) && it < maxIterations
+while growth < minimalGrowth && ~isempty(candidates) && it < maxIterations && sol.stat == 1
     shadowPrices = abs(sol.sPrice(protMetIdx(candidates)));
     [~, bestPos] = max(shadowPrices);
     targetIdx = candidates(bestPos);
@@ -151,7 +157,12 @@ result.trace = trace;
 result.finalGrowth = growth;
 result.converged = growth >= minimalGrowth;
 if ~result.converged
-    if isempty(candidates)
+    if sol.stat ~= 1
+        warning('relaxProteomicsGreedy:infeasible', ['The model has no optimal solution, so there ' ...
+            'are no shadow prices to rank the enzymes by. Check the enzyme concentration and ' ...
+            'exchange constraints, or use relaxEnzConcs, which also relaxes the enzymes of a ' ...
+            'model without a solution.'])
+    elseif isempty(candidates)
         warning('relaxProteomicsGreedy: no more candidates to relax; stopping.')
     else
         error('relaxProteomicsGreedy: did not converge in %d iterations (final growth %.4g < target %.4g).', ...

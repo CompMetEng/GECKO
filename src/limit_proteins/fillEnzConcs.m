@@ -40,6 +40,10 @@ function model = fillEnzConcs(model, protData, varargin)
 % the measured values of one ID differ, the warning fillEnzConcs:differentValues
 % names the ID.
 %
+% The warning fillEnzConcs:noMatch is given when no protein with a value in
+% protData is an enzyme of the model, for example because its IDs have an
+% isoform suffix (P12345-2) or are gene names. All of model.ec.concs is then NaN.
+%
 % A NaN entry in model.ec.concs means that the protein was not measured, and
 % the usage of the enzyme draws from the protein pool. An entry of 0 means
 % that the protein was measured as absent, and constrainEnzConcs limits the
@@ -78,7 +82,12 @@ if any(abundances(a) < 0)
 end
 % A row without a value never replaces a measured one
 rows = find(a & ~isnan(abundances));
-if ~isempty(rows)
+if isempty(rows) && ~isempty(uniprotIDs)
+    warning('fillEnzConcs:noMatch', ['None of the %d proteins in protData is an enzyme of the ' ...
+        'model with a measured value, so all of model.ec.concs is NaN. The protein IDs ' ...
+        '(first: %s) must be those in model.ec.enzymes (first: %s).'], numel(uniprotIDs), ...
+        uniprotIDs{1}, strjoin(model.ec.enzymes(1:min(1,end)), ''))
+elseif ~isempty(rows)
     [~, ~, group] = unique(b(rows));
     lowest  = accumarray(group, abundances(rows), [], @min);
     highest = accumarray(group, abundances(rows), [], @max);
