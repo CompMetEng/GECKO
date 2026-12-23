@@ -27,7 +27,8 @@ function kcatList = kcatsFromHomologs(model, varargin)
 % Name-Value Arguments
 % --------------------
 % k : double
-%     the number of most identical homologs averaged (default 10).
+%     the number of most identical homologs averaged, 1 or higher (default
+%     10).
 % minIdentity : double
 %     DIAMOND identity threshold, as a fraction (default 0.4).
 % coverage : double
@@ -71,6 +72,10 @@ if isempty(modelAdapter)
     if isempty(modelAdapter)
         error('Either send in a modelAdapter or set the default model adapter in the ModelAdapterManager.')
     end
+end
+
+if ~(isnumeric(p.k) && isscalar(p.k) && isfinite(p.k) && p.k >= 1 && p.k == round(p.k))
+    error('kcatsFromHomologs:k', 'k must be a whole number of 1 or higher.')
 end
 
 measurements = loadBrendaMeasurements('folder', fileparts(brendaFile(modelAdapter, 'measurements.tsv')));

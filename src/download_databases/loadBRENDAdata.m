@@ -30,7 +30,8 @@ function [KCATcell, SAcell] = loadBRENDAdata(varargin)
 %     and mw.tsv, before any row is dropped, so it does not depend on
 %     kcatAggregation. Wildcard ECs (containing '-') do not contribute to a
 %     reference. The EC level widens from w.x.y.z to w.x.y, w.x and w while
-%     fewer than five values are available. Set to false to keep every row.
+%     fewer than five values are available. Set to false to keep every row
+%     with a kcat above 0.
 %
 % Returns
 % -------
@@ -148,14 +149,15 @@ else
     saSelected = saMedian;
 end
 
-%Drop kcats that are implausibly low for their EC
-keepKcat = true(size(KCAT{1}));
-keepSA   = true(size(saEC));
+%Drop kcats that are not above 0, and those that are implausibly low for
+%their EC
+keepKcat = KCAT{valueCol} > 0;
+keepSA   = saSelected > 0;
 if filterOutlierKcats
     ecPool  = [KCAT{1}; KCAT{1}; saEC; saEC];
     valPool = [KCAT{4}; KCAT{5}; saMax; saMedian];
-    keepKcat = ~isOutlier(KCAT{1},KCAT{valueCol},ecPool,valPool);
-    keepSA   = ~isOutlier(saEC,saSelected,ecPool,valPool);
+    keepKcat = keepKcat & ~isOutlier(KCAT{1},KCAT{valueCol},ecPool,valPool);
+    keepSA   = keepSA & ~isOutlier(saEC,saSelected,ecPool,valPool);
 end
 
 KCATcell = {KCAT{1}(keepKcat), KCAT{2}(keepKcat), KCAT{3}(keepKcat), ...

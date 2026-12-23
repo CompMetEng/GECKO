@@ -137,7 +137,8 @@ if strcmp(via, 'docker')
     movefile(inputFile, outFile);
     fid = fopen(runFile, 'w');
     if ~isempty(p.ecRxns)
-        fprintf(fid, 'ecRxns: %d\n', countRxns(p.ecRxns));
+        output = dir(outFile);
+        fprintf(fid, 'ecRxns: %d\nbytes: %d\n', countRxns(p.ecRxns), output.bytes);
     end
     fclose(fid);
 elseif ~isfile(outFile)
@@ -149,8 +150,11 @@ kcatList = readDLKcatOutput(model, 'modelAdapter', modelAdapter);
 if p.save
     parameters = struct('run', strcmp(via, 'docker'));
     if isfile(runFile)
-        tok = regexp(fileread(runFile), 'ecRxns:\s*(\d+)', 'tokens', 'once');
-        if ~isempty(tok)
+        % bytes is the size of the output of that run: another size means that
+        % DLKcat.tsv was replaced since
+        tok = regexp(fileread(runFile), 'ecRxns:\s*(\d+)\s*bytes:\s*(\d+)', 'tokens', 'once');
+        output = dir(outFile);
+        if ~isempty(tok) && str2double(tok{2}) == output.bytes
             parameters.ec_rxns = str2double(tok{1});
         end
     end
@@ -270,6 +274,12 @@ else
 end
 
 out(5,:) = model.ec.sequence(pairs.protein);
+noSequence = cellfun(@isempty, out(5,:));
+if all(noSequence)
+    error('kcatsFromDLKcat:noSequence', ['None of the %d enzyme and substrate pairs has a protein ' ...
+        'sequence, so DLKcat has no input. Sequences are read from UniProt by makeEcModel.'], numel(noSequence))
+end
+out(:,noSequence) = [];
 if onlyWithSmiles
     out(:,cellfun(@isempty,out(4,:))) = [];
 else

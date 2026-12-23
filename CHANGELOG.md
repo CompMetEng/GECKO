@@ -21,6 +21,13 @@
 * Raise `calculateFfactor:invalidRow` in `calculateFfactor` for a row of `paxDB.tsv` with a level that is not a number, such as one with a decimal comma, or with fewer than three columns (was: reading stopped at that row or continued in the wrong column, and f was calculated from what was read). A level of `NA` or `NaN` or an empty one counts as not measured (was: reading stopped at `NA`).
 * Raise `setProtPoolSize:invalidValue` in `setProtPoolSize` for a negative or NaN `Ptot`, `f` or `sigma`, or an infinite value combined with 0 (was: the bound of the protein pool became negative or NaN).
 * Apply the filters of `loadProtData` when `filterData` is given as `[]`, as when it is left out (was: no filtering, so the abundances of such a call change).
+* Use the EC number whose deepest class with measurements is deepest in `ecTreeEstimate` when none of the EC numbers of a reaction has measurements of its own (was: the first EC number, also when its class had no measurement and that of another had). This changes the estimate of `kcatsFromECTree` for such reactions.
+* Leave out the rows whose kcat or specific activity is not above 0 in `loadBRENDAdata`, a value that is not a number included (was: with `kcatAggregation` `'median'` such a row could be the match of a reaction, with a kcat of 0 or NaN).
+* Report a source file that was gathered for some of the reactions only (`ecRxns`) as outdated in `updateKcatSources`, which gathers the file of `brenda` and `ec_tree` again (was: current).
+* Leave a `dlkcat` or `okp_<method>` file that was gathered for some of the reactions only out of the files that `updateKcatSources` gathers again, because gathering it reads the prediction of the same job, and give in its note the call that runs the method for all reactions (was: the file was reported as current).
+* Raise `kcatsFromHomologs:k` in `kcatsFromHomologs` for a `k` that is not a finite whole number of 1 or higher (was: an index error or a kcat of NaN; `Inf` used every homolog and was recorded as the `k` of the source file).
+* Take `ecRxns` of `kcatsFromECTree` as a logical vector, as indices or as names of `model.ec.rxns`, and raise `kcatsFromECTree:ecRxns` for a logical vector of another length than `model.ec.rxns`, an index outside it, or a name it does not hold (was: names and indices outside the rows stopped with an indexing error of MATLAB, and a logical vector shorter than `model.ec.rxns` selected the reactions it covered).
+* Raise `kcatsFromDLKcat:noSequence` in `kcatsFromDLKcat` when none of the enzyme and substrate pairs has a protein sequence (was: an input file of rows with an empty sequence, which gave no kcat).
 
 ### Fixes
 
@@ -118,6 +125,15 @@
 * Give the warning `fillEnzConcs:noMatch` in `fillEnzConcs` when no protein of `protData` is an enzyme of the model with a measured value (was: all concentrations became NaN without a message).
 * Say in the errors of `constrainEnzConcs`, `relaxEnzConcs`, `flexibilizeEnzConcs` and `getConcControlCoeffs` that a light ecModel has no usage reactions (was: the advice to run `makeEcModel`, or an index error).
 * Document that `minVal` and `cutLowest` of `loadProtData` apply to the mean plus `addStdevs` standard deviations (was: to the mean).
+* Read the BRENDA release of `measurements.tsv.xz` in `updateKcatSources` by decompressing the file with `xz`, and warn `updateKcatSources:xz` with the output of the command when that fails, leaving the release uncompared (was: only `measurements.tsv` was read, so a file made from an older release was reported as current).
+* Keep the stored result of the earlier job in `kcatsFromOKP` with `'resubmit', true` until the new job is submitted (was: deleted before the submission, so it was lost when the submission failed).
+* Stop waiting after one hour in `kcatsFromOKP` with `'wait', true`, and return `done` false, as geckopy does (was: no limit).
+* Leave the enzymes without a sequence out of the input of `kcatsFromDLKcat` with `'via', 'docker'` (was: rows with an empty sequence).
+* Use the number of reactions in `data/DLKcat_run.txt` only for the output of that run (was: also for a `data/DLKcat.tsv` that replaced it, so a full file was recorded as one for some of the reactions).
+* Read a `measurements.tsv` without a release line in `loadBrendaMeasurements` (was: the header line was skipped), and accept `measurements` without the field `release` in `kcatsFromECTree` (was: an error after the estimate).
+* Read a `measurements.tsv` with Windows line ends in `loadBrendaMeasurements` (was: the carriage return stayed in the name of the last column and in the release, so that column was not found).
+* Count the reactions of the `ec_rxns` parameter that `kcatsFromBrenda` writes in the source file as `kcatsFromECTree` and `kcatsFromDLKcat` do (was: the number of rows of `kcatList`, which holds a reaction once per match, so the file could be recorded for more reactions than were selected).
+* Look up the KEGG organism of the BRENDA rows once in `fuzzyKcatMatching` (was: again for each reaction and wildcard level); the results are the same.
 
 ### Tutorials
 
