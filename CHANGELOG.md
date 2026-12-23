@@ -28,6 +28,8 @@
 * Raise `kcatsFromHomologs:k` in `kcatsFromHomologs` for a `k` that is not a finite whole number of 1 or higher (was: an index error or a kcat of NaN; `Inf` used every homolog and was recorded as the `k` of the source file).
 * Take `ecRxns` of `kcatsFromECTree` as a logical vector, as indices or as names of `model.ec.rxns`, and raise `kcatsFromECTree:ecRxns` for a logical vector of another length than `model.ec.rxns`, an index outside it, or a name it does not hold (was: names and indices outside the rows stopped with an indexing error of MATLAB, and a logical vector shorter than `model.ec.rxns` selected the reactions it covered).
 * Raise `kcatsFromDLKcat:noSequence` in `kcatsFromDLKcat` when none of the enzyme and substrate pairs has a protein sequence (was: an input file of rows with an empty sequence, which gave no kcat).
+* Raise `ecFVA:notDerived` in `ecFVA` before the solves when a reaction of `model.rxns` is not in the ecModel (was: the same message without an identifier, after all solves, so the whole analysis was lost).
+* Make the folder of `filePath` in `ecFSEOF` with `outputFile` true before the solves, and raise `ecFSEOF:filePath` when it cannot be made (was: `writetable` stopped with "Unable to open file" after the analysis, and the result was lost).
 * Raise `reviewKcatAssignment:include` in `reviewKcatAssignment` for an `include` name other than `standard-fallback` and `tied-isozymes` (was: the name had no effect).
 * Raise `sensitivityTuning:protToIgnore` in `sensitivityTuning` for a protein that no reaction of the model uses, in the full and in the light ecModel (was: an error about a non-scalar uniform output in the full ecModel, and the protein was ignored in the light one).
 * Use the objective value of the model as the growth rate of a sigma in `sigmaFitter`, as `sigma_fitter` of geckopy does (was: the flux of the objective reaction, so a weight on it was left out, and a model with more than one objective reaction fitted the wrong sigma or stopped with an index error).
@@ -46,6 +48,8 @@
 * Strip `_REV` and `_EXP_<n>` only at the end of a reaction id in `getSubsetEcModel` (was: anywhere in the id, so `R5_REVX` was not found).
 * Change only the exponents of numbers (`e-005` to `e-05`) when `saveEcModel` writes SBML, keep the temporary copy outside the current folder and close only its own files (was: every `-00` in a line with `-00` followed by a digit, in names and notes too, the copy `backup.xml` in the current folder, and `fclose('all')`).
 * Document `newEnzymes.mw` of `addNewRxnsToEC` as a numeric vector in Da (was: a cell array).
+* Read `fluxes` of `getEnzymeUsage` as a column vector, so a row vector gives the same usages (was: `capUsage` was a matrix of enzymes by enzymes, which gave wrong enzymes or an index error in `reportEnzymeUsage`).
+* Give the enzymes a shadow price of NaN in `getEnzymeBottlenecks` when the solver returns no dual values, such as SCIP (was: an index error, so no ranking was returned).
 * Make `model.rev` of `makeEcModel` double (was: logical), so `saveEcModel` works with the current RAVEN.
 * Leave the gene names of `ecFSEOF` empty for a model without `geneShortNames` (was: an error).
 * Report a missing `gr_exp` in `sensitivityTuning` before the model is changed.

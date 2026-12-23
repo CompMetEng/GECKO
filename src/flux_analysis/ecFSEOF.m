@@ -102,6 +102,14 @@ params = modelAdapter.getParameters();
 if isempty(filePath)
     filePath = fullfile(params.path,'output');
 end
+if outputFile && ~isfolder(filePath)
+    % The output folder is made before the solves, so that a folder that
+    % cannot be made stops the function here and not after the analysis
+    [made, msg] = mkdir(filePath);
+    if ~made
+        error('ecFSEOF:filePath', 'Could not make the output folder %s: %s', filePath, msg)
+    end
+end
 
 % Get relevant rxn indexes
 prodTargetRxnIdx = getIndexes(model, prodTargetRxn,'rxns');

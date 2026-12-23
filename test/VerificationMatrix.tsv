@@ -12,8 +12,9 @@ change_model/getKcatAcrossIsoenzymes.m	tc0011, tc0252
 change_model/getSubsetEcModel.m	tc0258, tc0259, tc0801, tc0805	
 change_model/getReactionsFromEnzyme.m	tc0802	
 deprecated/applyCustomKcats.m	tc0227, tc0228, tc0229, tc0230, tc0725 (deprecation warning)	
-enzyme_usage/getEnzymeUsage.m	tc0286, tc0507, tc0508	
-enzyme_usage/reportEnzymeUsage.m	tc0286, tc0508, tc0509, tc0932	
+enzyme_usage/getEnzymeUsage.m	tc0286, tc0507, tc0508, tc1073	
+enzyme_usage/reportEnzymeUsage.m	tc0286, tc0508, tc0509, tc0932	
+enzyme_usage/getEnzymeBottlenecks.m	tc0024, tc0277, tc0278, tc0279, tc0280, tc0281, tc0282, tc0283, tc1075	
 gather_kcats/fuzzyKcatMatching.m	tc0010, tc0223, tc0224, tc0225, tc0226, tc0231, tc0239, tc0860, tc0861, tc0862, tc0863, tc0864	
 gather_kcats/getStandardKcat.m	tc0256, tc0257, tc0309, tc0310, tc0900, tc0901, tc0902	
 deprecated/mergeDLKcatAndFuzzyKcats.m	tc0011; tc0241; tc0703 (deprecation warning)	
@@ -45,8 +46,8 @@ change_model/upgradeEcModel.m	tc0093, tc0094, tc0099
 io/loadProtData.m	tc0101, tc0102, tc0260, tc0298, tc0299, tc0313, tc0933, tc1043, tc1044	
 change_model/addNewRxnsToEC.m	tc0211, tc0232, tc0237, tc0500, tc0803, tc0804	
 change_model/mapRxnsToConv.m	tc0213, tc0960	
-flux_analysis/ecFVA.m	tc0214, tc0961	
-flux_analysis/ecFSEOF.m	tc0100, tc0236, tc0706, tc0966, tc0968	
+flux_analysis/ecFVA.m	tc0214, tc0961, tc1076	
+flux_analysis/ecFSEOF.m	tc0100, tc0236, tc0706, tc0966, tc0968, tc1074	
 limit_proteins/calculateFfactor.m	tc0502, tc1045	
 limit_proteins/constrainEnzConcs.m	tc0503, tc0296, tc0297, tc0716, tc1048	
 limit_proteins/constrainFluxData.m	tc0505	
