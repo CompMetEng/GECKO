@@ -19,7 +19,7 @@ This is the development version of GECKO 4. For the changes from GECKO 3, see [G
 ## Get started
 
 1. Install GECKO as described in the [installation instructions](https://gecko-docs.readthedocs.io/en/latest/installation/).
-2. Follow [Getting started](https://gecko-docs.readthedocs.io/en/latest/guide/getting-started.html) and [Building an ecModel](https://gecko-docs.readthedocs.io/en/latest/guide/building-ec-model.html) in the guide, or open `tutorials/full_ecModel/protocol.m` or `tutorials/light_ecModel/protocol.m` in MATLAB. Each script reconstructs and analyses an ecModel step by step, in its _full_ or _light_ form ([GECKO light](https://gecko-docs.readthedocs.io/en/latest/guide/gecko-light.html)), and complements the [Nature Protocols](https://doi.org/10.1038/s41596-023-00931-7) paper.
+2. Follow [Build an ecModel](https://gecko-docs.readthedocs.io/en/latest/guide/first-ecmodel.html) and [Choose the ecModel structure](https://gecko-docs.readthedocs.io/en/latest/guide/ecmodel-structure.html) in the guide, or open `tutorials/full_ecModel/protocol.m` or `tutorials/light_ecModel/protocol.m` in MATLAB. Each script reconstructs and analyses an ecModel step by step, in its _full_ or _light_ form ([Full or light ecModel](https://gecko-docs.readthedocs.io/en/latest/guide/ecmodel-structure.html#full-or-light-ecmodel)), and complements the [Nature Protocols](https://doi.org/10.1038/s41596-023-00931-7) paper.
 
 ## Documentation and support
 
