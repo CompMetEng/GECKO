@@ -28,6 +28,7 @@
 * Raise `kcatsFromHomologs:k` in `kcatsFromHomologs` for a `k` that is not a finite whole number of 1 or higher (was: an index error or a kcat of NaN; `Inf` used every homolog and was recorded as the `k` of the source file).
 * Take `ecRxns` of `kcatsFromECTree` as a logical vector, as indices or as names of `model.ec.rxns`, and raise `kcatsFromECTree:ecRxns` for a logical vector of another length than `model.ec.rxns`, an index outside it, or a name it does not hold (was: names and indices outside the rows stopped with an indexing error of MATLAB, and a logical vector shorter than `model.ec.rxns` selected the reactions it covered).
 * Raise `kcatsFromDLKcat:noSequence` in `kcatsFromDLKcat` when none of the enzyme and substrate pairs has a protein sequence (was: an input file of rows with an empty sequence, which gave no kcat).
+* Raise `reviewKcatAssignment:include` in `reviewKcatAssignment` for an `include` name other than `standard-fallback` and `tied-isozymes` (was: the name had no effect).
 
 ### Fixes
 
@@ -134,6 +135,11 @@
 * Read a `measurements.tsv` with Windows line ends in `loadBrendaMeasurements` (was: the carriage return stayed in the name of the last column and in the release, so that column was not found).
 * Count the reactions of the `ec_rxns` parameter that `kcatsFromBrenda` writes in the source file as `kcatsFromECTree` and `kcatsFromDLKcat` do (was: the number of rows of `kcatList`, which holds a reaction once per match, so the file could be recorded for more reactions than were selected).
 * Look up the KEGG organism of the BRENDA rows once in `fuzzyKcatMatching` (was: again for each reaction and wildcard level); the results are the same.
+* Leave the reactions whose kcat is 0 or NaN out of the report of `reviewKcatAssignment` (was: a kcat of 0 was reported as `magnitude`, and five or more reactions with a kcat of 0 or NaN also as `repeated-value`).
+* Report `no-ec-evidence` in `reviewKcatAssignment` for a complete EC number that has no row in the BRENDA statistics (was: only for one with specific-activity rows and no kcat row).
+* Group the rows of a reaction once in `mergeKcats` and `collectKcats` (was: a search over the whole list per reaction, which took minutes for a genome-scale model); the results are the same.
+* Say in the help of `removeStandardKcat` that the rows of the standard pseudoenzyme are removed with it, also when they have a tuning status (was: a row with a tuning status is kept, which holds for the rows of real enzymes).
+* Name the reverse isozymes `r_0001_REV_EXP_1` in the help of `applyCustomKcats` (was: `r_0001_EXP_1_REV`, which `makeEcModel` does not produce).
 
 ### Tutorials
 

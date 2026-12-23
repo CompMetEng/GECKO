@@ -9,8 +9,9 @@ function model = removeStandardKcat(model)
 % were assigned by getStandardKcat if fillZeroKcat was set to true are
 % removed from model.ec.kcat. Both the model.ec and model.S structures are
 % modified. A standard kcat value is recognised by the origin 'standard' of
-% model.ec.source, compared without regard to letter case; a row with a
-% tuning status is kept.
+% model.ec.source, compared without regard to letter case. A row of a real
+% enzyme with a tuning status is kept; the rows of the "standard"
+% pseudoenzyme are removed with it, also when they have a tuning status.
 %
 % Parameters
 % ----------
