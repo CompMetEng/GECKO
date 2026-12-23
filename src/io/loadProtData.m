@@ -21,7 +21,8 @@ function protData = loadProtData(replPerCond, varargin)
 %     path to file with proteomics data, where protein levels are in
 %     mg/gDCW (default reads data/proteomics.tsv as specified in
 %     modelAdapter). Alternatively, protDataFile can be a protData structure
-%     that was previously made by loadProtData.
+%     that was previously made by loadProtData; the sum of replPerCond must
+%     then equal the number of columns of its abundances.
 % filterData : logical
 %     whether abundances should be filtered. If false, minVal, maxRSD,
 %     maxMissing, cutLowest and addStdevs are not considered, and
@@ -29,9 +30,10 @@ function protData = loadProtData(replPerCond, varargin)
 % modelAdapter : ModelAdapter
 %     a loaded model adapter (default: the current default model adapter).
 % minVal : double
-%     minimum mean protein measurement per condition; proteins with a lower
-%     mean abundance are discarded (set to NaN) for that condition (default
-%     0, i.e. no lower threshold).
+%     minimum abundance per condition, compared with the mean of the
+%     replicates plus addStdevs standard deviations; proteins with a lower
+%     value are discarded (set to NaN) for that condition (default 0, i.e.
+%     no lower threshold).
 % maxRSD : double
 %     maximum relative standard deviation (RSD, the standard deviation
 %     across replicates divided by their mean) allowed per condition;
@@ -46,8 +48,9 @@ function protData = loadProtData(replPerCond, varargin)
 %     indicated in replPerCond), maxMissing can also be a vector of the
 %     same length as replPerCond, with individual values per condition.
 % cutLowest : double
-%     percentage of lowest mean values per condition to be discarded (not
-%     considering NaN values) (default 5).
+%     percentage of the lowest values per condition to be discarded, where a
+%     value is the mean of the replicates plus addStdevs standard deviations
+%     (not considering NaN values) (default 5).
 % addStdevs : double
 %     how many standard deviations should be added to the mean value of
 %     each protein measurement across replicates, broadening the confidence
@@ -97,7 +100,7 @@ function protData = loadProtData(replPerCond, varargin)
 % --------
 % loadFluxData
 
-p = parseRAVENargs(varargin, { ...
+defaults = { ...
     'protDataFile', []; ...
     'filterData',   true; ...
     'modelAdapter', []; ...
@@ -106,7 +109,13 @@ p = parseRAVENargs(varargin, { ...
     'maxMissing',   2/3; ...
     'cutLowest',    5; ...
     'addStdevs',    1; ...
-    'zerosAsMeasured', false});
+    'zerosAsMeasured', false};
+p = parseRAVENargs(varargin, defaults);
+for i = 1:size(defaults, 1)
+    if isempty(p.(defaults{i,1}))
+        p.(defaults{i,1}) = defaults{i,2};
+    end
+end
 protDataFile = p.protDataFile;
 filterData   = p.filterData;
 modelAdapter = p.modelAdapter;
@@ -116,9 +125,6 @@ maxMissing   = p.maxMissing;
 cutLowest    = p.cutLowest;
 addStdevs    = p.addStdevs;
 zerosAsMeasured = p.zerosAsMeasured;
-if isempty(zerosAsMeasured)
-    zerosAsMeasured = false;
-end
 
 if isempty(modelAdapter)
     modelAdapter = ModelAdapterManager.getDefault();
@@ -155,6 +161,11 @@ if ~isstruct(protDataFile)
 else
     uniprotIDs  = protDataFile.uniprotIDs;
     abundances  = protDataFile.abundances;
+    if size(abundances,2) ~= sum(replPerCond)
+        error('loadProtData:replicateMismatch', ...
+              'The protData structure has %d columns of abundances but replPerCond sums to %d.', ...
+              size(abundances,2), sum(replPerCond))
+    end
 end
 
 % An abundance of 0 is not measured unless zerosAsMeasured is true

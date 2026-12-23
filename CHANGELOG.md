@@ -17,6 +17,10 @@
 * Merge the repeated accessions of a model with the new `mergeSharedEnzymes` in `loadEcModel`, `upgradeEcModel` and `saveEcModel`, with the warning `mergeSharedEnzymes:merged`, so that the shipped light human ecModel loads with 2419 enzymes (was: 2422, with `P0DUB6` three times and `P12532` twice). A model read with `readYAMLmodel` should be passed through it.
 * Add a new gene of `addNewRxnsToEC` whose accession is in `model.ec.enzymes` to that enzyme, and give two new genes with one new accession one enzyme; `enzAdded` lists the new enzymes only (was: the gene was dropped from `model.ec`, with a warning). A gene id with `;` in `newEnzymes` stops with `addNewRxnsToEC:geneIdWithSemicolon`. A gene that the entry of the enzyme already holds changes nothing (was: a warning).
 * Block the reactions whose gene rule is false without the gene to find the essentiality of a gene in `ecFSEOF`, also in a light ecModel (was: only the usage reaction of the enzyme of the gene was blocked, and a light ecModel, which has none, gave no essential gene). The result of a gene with its own accession in a full ecModel is the same, except that its reactions without a kcat are blocked as well.
+* Raise `loadProtData:replicateMismatch` in `loadProtData` when a `protData` structure has another number of columns than `replPerCond` sums to (was: an index error for fewer columns, and additional columns were ignored).
+* Raise `calculateFfactor:invalidRow` in `calculateFfactor` for a row of `paxDB.tsv` with a level that is not a number, such as one with a decimal comma, or with fewer than three columns (was: reading stopped at that row or continued in the wrong column, and f was calculated from what was read). A level of `NA` or `NaN` or an empty one counts as not measured (was: reading stopped at `NA`).
+* Raise `setProtPoolSize:invalidValue` in `setProtPoolSize` for a negative or NaN `Ptot`, `f` or `sigma`, or an infinite value combined with 0 (was: the bound of the protein pool became negative or NaN).
+* Apply the filters of `loadProtData` when `filterData` is given as `[]`, as when it is left out (was: no filtering, so the abundances of such a call change).
 
 ### Fixes
 
@@ -106,6 +110,14 @@
 * Count the genes of one accession as copies of one subunit in `getComplexFamilies` and `levelComplexConcs` (was: as two subunits).
 * List an enzyme once in `flexibilizeEnzConcs`, `relaxEnzConcs`, `relaxProteomicsGreedy` and `getConcControlCoeffs` (was: once for each gene, and only the first entry was found by identifier).
 * Find the reactions of the second gene of an accession in the light branch of `sensitivityTuning` (was: an index beyond the number of reactions).
+* Return with the warning `relaxProteomicsGreedy:infeasible`, no relaxed enzymes and `converged` false from `relaxProteomicsGreedy` for a model without an optimal solution (was: an error about the field `sPrice`).
+* Accept an infinite bound of `prot_pool_exchange`, as set by `setProtPoolSize` with `Ptot` `Inf`, in `relaxEnzConcs` (was: a solver error).
+* Keep a lower bound of the biomass reaction above `expGrowth` in the calculation of `relaxEnzConcs` (was: replaced by `expGrowth`, so the returned model could be infeasible without a message).
+* Use the default of every option of `loadProtData` that is given as `[]` (was: an error for most options).
+* List a subunit with a small concentration in `result.adjusted` of `levelComplexConcs` when its concentration changes (was: left out below about 5e-4 mg/gDCW, because the tolerance was absolute).
+* Give the warning `fillEnzConcs:noMatch` in `fillEnzConcs` when no protein of `protData` is an enzyme of the model with a measured value (was: all concentrations became NaN without a message).
+* Say in the errors of `constrainEnzConcs`, `relaxEnzConcs`, `flexibilizeEnzConcs` and `getConcControlCoeffs` that a light ecModel has no usage reactions (was: the advice to run `makeEcModel`, or an index error).
+* Document that `minVal` and `cutLowest` of `loadProtData` apply to the mean plus `addStdevs` standard deviations (was: to the mean).
 
 ### Tutorials
 

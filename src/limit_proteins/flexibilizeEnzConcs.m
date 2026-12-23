@@ -85,7 +85,9 @@ function [model, flexEnz] = flexibilizeEnzConcs(model, varargin)
 % is 0 (no limit per enzyme); at that limit flexibilizing stops with a
 % warning. When the input model has no optimal solution,
 % flexibilizeEnzConcs warns with the identifier
-% flexibilizeEnzConcs:infeasible and returns an empty flexEnz.
+% flexibilizeEnzConcs:infeasible and returns an empty flexEnz. A light
+% ecModel, which has no usage reactions, raises
+% flexibilizeEnzConcs:geckoLight.
 %
 % The usage upper bound of an enzyme is raised by a factor of its
 % concentration, so an enzyme with a concentration of 0 in model.ec.concs
@@ -145,6 +147,10 @@ if isempty(expGrowth)
         error('GECKO:grExpNotSet', 'gr_exp is not set in model_adapter.toml')
     end
     expGrowth = params.gR_exp;
+end
+if isfield(model.ec, 'geckoLight') && model.ec.geckoLight
+    error('flexibilizeEnzConcs:geckoLight', ...
+        'flexibilizeEnzConcs requires a full ecModel: a light ecModel has no usage_prot_<id> reactions.')
 end
 
 % If a zero value is defined, not iteration limit will be set
