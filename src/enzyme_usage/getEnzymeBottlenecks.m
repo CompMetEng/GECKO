@@ -38,7 +38,8 @@ function bottlenecks = getEnzymeBottlenecks(model, varargin)
 %     columns uniprot, gene, objectiveGain (objective after raising the
 %     bound minus the objective of the unchanged model; 0 for enzymes not at
 %     their upper bound, for gains below 1e-10 and for solves that are not
-%     optimal), shadowPrice, flux, capUsage (abs(flux)/upperBound, NaN if
+%     optimal), shadowPrice (NaN for a solver that returns no dual values,
+%     such as SCIP), flux, capUsage (abs(flux)/upperBound, NaN if
 %     upperBound is 0), upperBound and multipleActive. An enzyme is at its
 %     upper bound when upperBound is above 0 and capUsage is at least
 %     1 - 1e-6. multipleActive is true when at least one other constraint
@@ -93,7 +94,10 @@ if ~all(found)
     error('Usage reactions are not defined for all enzymes. This is done by makeEcModel.')
 end
 
-shadowPrice = sol.sPrice(metIdx);
+shadowPrice = nan(numel(uniprot), 1);
+if numel(sol.sPrice) == numel(model.mets)
+    shadowPrice = sol.sPrice(metIdx);
+end
 flux        = sol.x(rxnIdx);
 upperBound  = model.ub(rxnIdx);
 capUsage    = abs(flux) ./ upperBound;

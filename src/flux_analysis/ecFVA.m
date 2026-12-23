@@ -51,6 +51,15 @@ rxnIDs = regexprep(ecModel.rxns,'(_REV)?(_EXP_\d+)?$','');
 
 N = numel(convRxnID);
 
+% The reactions of model are mapped before the solves, so that a model that
+% the ecModel is not derived from stops the function here and not after the
+% whole flux variability analysis
+[mapCheck, origIdx] = ismember(model.rxns, convRxnID);
+if ~all(mapCheck)
+    error('ecFVA:notDerived', ['Not all reactions from model.rxns can be found in the ecModel. ' ...
+        'Are you sure that ecModel is derived from model?'])
+end
+
 % Only the reactions of model are reported, so the enzyme usage reactions and
 % the protein pool exchange are not solved
 todo = find(ismember(convRxnID, model.rxns));
@@ -107,10 +116,6 @@ minFluxByGroup(todo) = minFluxByTodo;
 % come from the same group's LP over the same feasible region with only
 % the objective direction flipped, so minFluxByGroup(i) <= maxFluxByGroup(i)
 % always holds whenever both solves succeeded.
-[mapCheck, origIdx] = ismember(model.rxns, convRxnID);
-if ~all(mapCheck)
-    error('Not all reactions from model.rxns can be found in the ecModel. Are you sure that ecModel is derived from model?')
-end
 minFlux = minFluxByGroup(origIdx);
 maxFlux = maxFluxByGroup(origIdx);
 
