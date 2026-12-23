@@ -201,6 +201,10 @@ for i = 1:length(phylDistStruct.genus)
     phylDistStruct.uniqueGenusIndices{matchInd} = [phylDistStruct.uniqueGenusIndices{matchInd};i];
 end
 
+%KEGG index of the organism of each BRENDA row
+KCATcell{5} = keggIndexes(KCATcell{3},phylDistStruct);
+SAcell{5}   = keggIndexes(SAcell{2},phylDistStruct);
+
 %Allocate output
 kcats = zeros(length(eccodes),1);
 mM = length(eccodes);
@@ -474,7 +478,7 @@ matches = 0;
 
 if SA
     %SAcell{1},wild,[],[]
-    EC_indexes = extract_indexes(SAcellMatches,[],SAcell{2},subs,substrate,...
+    EC_indexes = extract_indexes(SAcellMatches,[],SAcell{2},SAcell{5},subs,substrate,...
         organism,org_index,phylDist);
 
     kcat       = SAcell{3}(EC_indexes);
@@ -484,7 +488,7 @@ if SA
 else
     %KCATcell{1},wild,ECIndexIds,EcIndexIndices
     EC_indexes = extract_indexes(KCATcellMatches,KCATcell{2},KCATcell{3},...
-        subs,substrate,organism,org_index,...
+        KCATcell{5},subs,substrate,organism,org_index,...
         phylDist);
     if substrate
         for j = 1:length(EC_indexes)
@@ -570,7 +574,7 @@ end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %Extract the indexes of the entries in the BRENDA data that meet the
 %conditions specified by the search criteria
-function EC_indexes = extract_indexes(EC_indCellStringMatches,subs_cell,orgs_cell,subs,...
+function EC_indexes = extract_indexes(EC_indCellStringMatches,subs_cell,orgs_cell,orgs_KEGG,subs,...
     substrate,organism, org_index,...
     phylDist)
 
@@ -602,34 +606,10 @@ if string(organism) ~= ''
     %If KEGG code was assigned to the organism (model) then it will look for
     %the Kcat value for the closest organism
 elseif ~ischar(org_index) %a char marks a model organism that is not in the KEGG list
-    %Relating a phyl dist between the modelled organism and the organisms on
-    %the BRENDA cell array needs a KEGG index for each of these. An organism
-    %that is not in the KEGG struct gets the index of the first KEGG organism
-    %of the same genus; an organism without either is left out.
-    nRows        = numel(EC_indexes);
-    KEGG_indexes = zeros(nRows,1);
-    found        = false(nRows,1);
-    for j=1:nRows
-        org = orgs_cell{EC_indexes(j)};
-        orgLower = lower(org);
-        if isKey(phylDist.nameHashMap,orgLower)
-            KEGG_indexes(j) = phylDist.nameHashMap(orgLower);
-            found(j)        = true;
-        else
-            orgGenus = lower(regexprep(org,'\s.*',''));
-            if isKey(phylDist.genusHashMap,orgGenus)
-                matchInd = phylDist.genusHashMap(orgGenus);
-                matches = phylDist.uniqueGenusIndices{matchInd};
-                KEGG_indexes(j) = matches(1);
-                found(j)        = true;
-            end
-        end
-    end
-    temp         = EC_indexes(found);
-    temp         = temp(:);
-    KEGG_indexes = KEGG_indexes(found);
-    %Update the EC_indexes cell array
-    EC_indexes = temp;
+    %An organism without a KEGG index has no phylogenetic distance and is left out
+    EC_indexes   = EC_indexes(:);
+    EC_indexes   = EC_indexes(orgs_KEGG(EC_indexes) > 0);
+    KEGG_indexes = orgs_KEGG(EC_indexes);
     %Looks for the taxonomically closest organism and saves the index of
     %its appearences in the BRENDA cell
     if ~isempty(EC_indexes)
@@ -637,6 +617,28 @@ elseif ~ischar(org_index) %a char marks a model organism that is not in the KEGG
         EC_indexes = EC_indexes(distances == min(distances));
     end
 end
+end
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%KEGG index of each organism: that of the KEGG organism with this name, else
+%of the first KEGG organism of the same genus, else 0
+function KEGG_indexes = keggIndexes(organisms,phylDist)
+if isempty(organisms)
+    KEGG_indexes = zeros(0,1);
+    return
+end
+[uniqueOrgs,~,position] = unique(organisms);
+KEGG_indexes = zeros(numel(uniqueOrgs),1);
+for i = 1:numel(uniqueOrgs)
+    orgLower = lower(uniqueOrgs{i});
+    orgGenus = regexprep(orgLower,'\s.*','');
+    if isKey(phylDist.nameHashMap,orgLower)
+        KEGG_indexes(i) = phylDist.nameHashMap(orgLower);
+    elseif isKey(phylDist.genusHashMap,orgGenus)
+        matches = phylDist.uniqueGenusIndices{phylDist.genusHashMap(orgGenus)};
+        KEGG_indexes(i) = matches(1);
+    end
+end
+KEGG_indexes = KEGG_indexes(position);
 end
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 function org_index = find_inKEGG(org_name,names)

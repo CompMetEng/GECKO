@@ -41,10 +41,10 @@ function [kcatList, done] = kcatsFromOKP(model, varargin)
 %     'OmniESI-O2DENet' or 'UniKP' (default: [kcat_sources.okp] method of
 %     the model adapter, KinForm-H when it sets none).
 % wait : logical
-%     wait until the job is done (default false).
+%     wait until the job is done, for at most one hour (default false).
 % resubmit : logical
 %     submit a new job even if one exists for this method; its earlier
-%     result is removed (default false).
+%     result is removed once the new job is submitted (default false).
 % useStored : logical
 %     read the stored result of this method's job, without contacting OKP
 %     (default false).
@@ -166,9 +166,6 @@ if p.useStored
     done = true;
 else
     if submitting
-        if isfile(outFile)
-            delete(outFile);
-        end
         jobId = submitOpenKineticsPredictor(model, method, p.ecRxns, modelAdapter, jobTag);
         job = struct('jobId', jobId, 'method', method, 'submittedAt', ...
             char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss''Z''')));
@@ -177,6 +174,9 @@ else
         end
         job.inputs = jsonencode(kcatSourceInputs(model, {'enzymes', 'sequences', 'smiles'}));
         writeJobFile(jobFile, job);
+        if isfile(outFile)
+            delete(outFile); % the result of the earlier job
+        end
     end
     [done, kcatList] = fetchOpenKineticsPredictor(model, job.jobId, p.wait, outFile, modelAdapter);
     if done
@@ -385,9 +385,11 @@ end
 function [done, kcatList] = fetchOpenKineticsPredictor(model, jobId, wait, outFile, modelAdapter)
 % Checks the status of an OKP job and, when it has finished, stores the
 % result in outFile and reads it. With wait, polls every 30 s until the job
-% has finished.
+% has finished, for at most one hour.
 params = modelAdapter.params;
 pollInterval = 30;
+timeout = 3600;
+started = tic;
 apiKey = resolveOkpApiKey('', params.path);
 base = 'https://predictor.openkinetics.org/api/v1';
 opts = weboptions('HeaderFields', {'Authorization', ['Bearer ' apiKey]}, ...
@@ -419,7 +421,7 @@ while true
                     && isfield(statusResp.progress,'predictionsTotal') && statusResp.progress.predictionsTotal > 0
                 pct = sprintf(' (%d/%d predictions)', statusResp.progress.predictionsMade, statusResp.progress.predictionsTotal);
             end
-            if wait
+            if wait && toc(started) < timeout
                 fprintf('OKP job %s status: %s%s. Waiting %d s...\n', jobId, char(statusResp.status), pct, pollInterval);
                 pause(pollInterval);
             else
