@@ -29,8 +29,14 @@
 * Take `ecRxns` of `kcatsFromECTree` as a logical vector, as indices or as names of `model.ec.rxns`, and raise `kcatsFromECTree:ecRxns` for a logical vector of another length than `model.ec.rxns`, an index outside it, or a name it does not hold (was: names and indices outside the rows stopped with an indexing error of MATLAB, and a logical vector shorter than `model.ec.rxns` selected the reactions it covered).
 * Raise `kcatsFromDLKcat:noSequence` in `kcatsFromDLKcat` when none of the enzyme and substrate pairs has a protein sequence (was: an input file of rows with an empty sequence, which gave no kcat).
 * Raise `reviewKcatAssignment:include` in `reviewKcatAssignment` for an `include` name other than `standard-fallback` and `tied-isozymes` (was: the name had no effect).
+* Raise `sensitivityTuning:protToIgnore` in `sensitivityTuning` for a protein that no reaction of the model uses, in the full and in the light ecModel (was: an error about a non-scalar uniform output in the full ecModel, and the protein was ignored in the light one).
+* Use the objective value of the model as the growth rate of a sigma in `sigmaFitter`, as `sigma_fitter` of geckopy does (was: the flux of the objective reaction, so a weight on it was left out, and a model with more than one objective reaction fitted the wrong sigma or stopped with an index error).
 
 ### Fixes
+
+* Take one identifier as char or string for `zeroFlux` and `protToIgnore` of `sensitivityTuning`, and raise `sensitivityTuning:idList` for a value that is neither text nor a cell array of identifiers (was: a char `zeroFlux` bound no reaction and gave no message, and a char or `[]` `protToIgnore` stopped with a type error).
+* State in the help of `sigmaFitter` that sigma is fitted to the objective of the model, and that the bounds of the objective reaction are `[0, 1000]` in the returned model.
+* Name the column of `fluxData.tsv` that holds the oxygen flux in the help of `condition` of `sensitivityTuning`, and keep the help of `maxFlux` on its own line.
 
 * Turn a reaction with both bounds negative round in `makeEcModel`, as one forward reaction with bounds `[-ub, -lb]` (was: split into a forward reaction with bounds `[0 0]` and a `_REV` reaction).
 * Remove the rows of an isozyme that lost a subunit from the `ec` structure in `getSubsetEcModel` of a light ecModel (was: the row stayed, with the remaining subunits only).

@@ -236,6 +236,58 @@ function testConditionWithoutOxygenAndWithoutHookWarns_tc0967(testCase)
     verifySubstring(testCase, msg, 'makeModelAnaerobic')
 end
 
+function testOneIdentifierAsText_tc1065(testCase)
+    % zeroFlux takes one identifier as char or string, and a value that is
+    % neither text nor a cell array of identifiers is an error.
+    [ecModel, adapter] = tuningModel(false);
+    target = 50 * solveLP(setBounds(ecModel, 'R4', 0, 0)).f;
+    args = {'desiredGrowthRate', target, 'modelAdapter', adapter, 'verbose', false, 'flag', false};
+    [~, byCell] = sensitivityTuning(ecModel, 'zeroFlux', {'R4'}, args{:});
+    [~, byChar] = sensitivityTuning(ecModel, 'zeroFlux', 'R4', args{:});
+    [~, byString] = sensitivityTuning(ecModel, 'zeroFlux', "R4", args{:});
+    verifyEqual(testCase, byChar.constraints, byCell.constraints)
+    verifyEqual(testCase, byChar.rxns, byCell.rxns)
+    verifyEqual(testCase, byString.rxns, byCell.rxns)
+    verifyError(testCase, @() sensitivityTuning(ecModel, 'zeroFlux', 4, args{:}), ...
+        'sensitivityTuning:idList')
+end
+
+function testProtToIgnoreNamesAProteinThatIsNotUsed_tc1066(testCase)
+    % A protein that no reaction of the model uses is an error in the full and
+    % in the light model, and one protein may be given as text.
+    for light = [false true]
+        [ecModel, adapter] = tuningModel(light);
+        target = 50 * solveLP(setBounds(ecModel, 'R4', 0, 0)).f;
+        args = {'desiredGrowthRate', target, 'zeroFlux', {'R4'}, 'modelAdapter', adapter, ...
+            'verbose', false, 'flag', false};
+        verifyError(testCase, @() sensitivityTuning(ecModel, 'protToIgnore', {'P99999'}, args{:}), ...
+            'sensitivityTuning:protToIgnore')
+        enzyme = ecModel.ec.enzymes{1};
+        [~, byCell] = sensitivityTuning(ecModel, 'protToIgnore', {enzyme}, args{:});
+        [~, byChar] = sensitivityTuning(ecModel, 'protToIgnore', enzyme, args{:});
+        verifyEqual(testCase, byChar.rxns, byCell.rxns)
+        % [] is the documented default and ignores no protein.
+        [~, byEmpty] = sensitivityTuning(ecModel, 'protToIgnore', [], args{:});
+        verifyEqual(testCase, byEmpty.rxns, {'R3'})
+    end
+end
+
+function testSigmaFitterFitsTheObjectiveValue_tc1067(testCase)
+    % The growth rate of a sigma is the objective value of the model, as it is
+    % in geckopy, so a weight on the objective reaction counts.
+    [ecModel, adapter] = tuningModel(false);
+    weighted = ecModel;
+    weighted.c = 2 * weighted.c;
+    % The growth of this sigma stays below the upper bound of 1000 that
+    % sigmaFitter sets on the objective reaction
+    weighted = setProtPoolSize(weighted, 0.5, 0.5, 0.1, adapter);
+    target = solveLP(weighted).f;
+    verifyGreaterThan(testCase, target, 0)
+    [~, ~, sigma] = evalc(['sigmaFitter(weighted, ''growthRate'', target, ''Ptot'', 0.5, ' ...
+        '''f'', 0.5, ''makePlot'', false, ''modelAdapter'', adapter)']);
+    verifyEqual(testCase, sigma, 0.1, 'AbsTol', 0.011)
+end
+
 function data = experimentData(grRate, exportFlux)
 % One condition whose carbon source is the metabolite e1 (exchange S1) with
 % an uptake of 100, and a measured export of e2 (exchange S2).
