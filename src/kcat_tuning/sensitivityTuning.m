@@ -32,9 +32,10 @@ function [model, tunedKcats] = sensitivityTuning(model, varargin)
 %     identifiers of reactions whose flux is bound to zero in both
 %     directions while tuning, e.g. {'r_1761'} for no ethanol production. A
 %     reaction that the ecModel has split into _REV or _EXP_ reactions is bound
-%     in all of them. [] applies no zero-flux bounds, also with condition. To
-%     use the reactions of zeroFlux.tsv, pass experimentData.zeroFlux (default
-%     []).% maxFlux : struct
+%     in all of them. One reaction may be given as char or string. [] applies
+%     no zero-flux bounds, also with condition. To use the reactions of
+%     zeroFlux.tsv, pass experimentData.zeroFlux (default []).
+% maxFlux : struct
 %     upper bounds of fluxes while tuning, with the fields rxns (cell) and ub
 %     (vector of the same length, in mmol/gDW/h). The flux of a reaction in the
 %     model is at most its ub. A reaction that the ecModel has split into _REV
@@ -45,10 +46,12 @@ function [model, tunedKcats] = sensitivityTuning(model, varargin)
 %     carbon source is limited to its measured flux, the model is made anaerobic
 %     if the measured oxygen flux is 0, the protein content is set if Ptot is
 %     measured, and each other measured exchange flux of 0 or more (below
-%     1000) is an upper bound, increased by boundTolerance (default []). A
-%     condition with an oxygen flux of 0 gives a warning when the model adapter
-%     has no make_model_anaerobic function: the condition is then simulated
-%     with oxygen.
+%     1000) is an upper bound, increased by boundTolerance (default []). The
+%     oxygen flux is the column of fluxData.tsv whose metabolite is named
+%     oxygen, as simulateConditions reads it; a column named otherwise (O2) is
+%     one more measured exchange flux. A condition with an oxygen flux of 0
+%     gives a warning when the model adapter has no make_model_anaerobic
+%     function: the condition is then simulated with oxygen.
 % experimentData : struct
 %     the measured conditions, as returned by loadEvotuneData (default:
 %     loaded from the data folder of the model adapter when condition is
@@ -62,7 +65,9 @@ function [model, tunedKcats] = sensitivityTuning(model, varargin)
 %     kcat values will be increased by this fold-change (default 10).
 % protToIgnore : cell
 %     vector of protein ids to be ignored in tuned kcats, e.g. {'P38122',
-%     'Q99271'} (default []).
+%     'Q99271'}. One protein may be given as char or string. A protein that
+%     no reaction of the model uses raises the error
+%     sensitivityTuning:protToIgnore (default {}).
 % verbose : logical
 %     whether progress should be reported (default true).
 % evidence : logical
@@ -148,7 +153,7 @@ p = parseRAVENargs(varargin, { ...
 desiredGrowthRate = p.desiredGrowthRate;
 modelAdapter      = p.modelAdapter;
 foldChange        = p.foldChange;
-protToIgnore      = p.protToIgnore;
+protToIgnore      = idList(p.protToIgnore, 'protToIgnore');
 verbose           = p.verbose;
 
 if isempty(modelAdapter)
@@ -197,7 +202,15 @@ tunedRow = zeros(numel(m.rxns),1); % light model: the isozyme row of ec.rxns tha
 if ~m.ec.geckoLight
     %for the full model, we first find the draw reaction with the most flux
     drawRxns = startsWith(m.rxns, 'usage_prot_');
-    idxToIgnore = cellfun(@(x) find(strcmpi(model.rxns, ['usage_prot_' x])), protToIgnore);
+    idxToIgnore = zeros(numel(protToIgnore), 1);
+    for i = 1:numel(protToIgnore)
+        hit = find(strcmpi(model.rxns, ['usage_prot_' protToIgnore{i}]));
+        if isempty(hit)
+            error('sensitivityTuning:protToIgnore', ...
+                'protToIgnore: no usage reaction for protein %s.', protToIgnore{i})
+        end
+        idxToIgnore(i) = hit(1);
+    end
     iteration = 1;
     while true
         [res,hs] = solveLP(m,0,[],hs); %skip parsimonius, only takes time
@@ -247,7 +260,15 @@ if ~m.ec.geckoLight
 else
     origRxns = extractAfter(m.ec.rxns,4);
     %find the reactions involved in proteins to be ignored
-    idxToIgnore = cellfun(@(x) find(m.ec.rxnEnzMat(:, strcmpi(m.ec.enzymes, x))), protToIgnore, 'UniformOutput', false);
+    idxToIgnore = cell(numel(protToIgnore), 1);
+    for i = 1:numel(protToIgnore)
+        col = strcmpi(m.ec.enzymes, protToIgnore{i});
+        idxToIgnore{i} = find(any(m.ec.rxnEnzMat(:, col), 2));
+        if isempty(idxToIgnore{i})
+            error('sensitivityTuning:protToIgnore', ...
+                'protToIgnore: no reaction of protein %s.', protToIgnore{i})
+        end
+    end
     %create an unique vector
     idxToIgnore = unique(cat(1, idxToIgnore{:}));
     %get the correct idx in model.rxns
@@ -367,7 +388,7 @@ function [m, constraints, growth] = constrainModel(m, p, modelAdapter)
 % there is no condition or it has none).
 original = m;
 growth = [];
-zeroFlux = p.zeroFlux;
+zeroFlux = idList(p.zeroFlux, 'zeroFlux');
 carbonRxn = '';
 if ~isempty(p.condition)
     experimentData = p.experimentData;
@@ -376,7 +397,7 @@ if ~isempty(p.condition)
     end
     [m, carbonRxn, growth] = applyCondition(m, experimentData.fluxData, p.condition, modelAdapter, p.boundTolerance);
 end
-if iscell(zeroFlux) && ~isempty(zeroFlux)
+if ~isempty(zeroFlux)
     idx = findReactions(m, zeroFlux, 'sensitivityTuning:missingReaction');
     m.lb(idx) = 0;
     m.ub(idx) = 0;
@@ -460,6 +481,29 @@ for j = limited
     m.ub(rxnIdx) = min(m.ub(rxnIdx), measured(j) * (1 + boundTolerance));
 end
 growth = fluxData.grRate(idx);
+end
+
+function ids = idList(value, optionName)
+% The identifiers of an option that takes a cell array of identifiers: one
+% identifier may be given as char or string, and an empty value means none.
+if isempty(value)
+    ids = {};
+    return
+end
+if ischar(value)
+    ids = cellstr(value);
+    return
+end
+if isstring(value)
+    ids = cellstr(value(:));
+    return
+end
+if iscellstr(value) %#ok<ISCLSTR>
+    ids = value(:);
+    return
+end
+error('sensitivityTuning:idList', ...
+    '%s must be a cell array of identifiers, or one identifier as char or string.', optionName)
 end
 
 function idx = findReactions(m, ids, errorId)
