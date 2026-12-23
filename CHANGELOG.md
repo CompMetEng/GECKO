@@ -4,6 +4,8 @@
 
 ### Breaking changes
 
+* Assign the standard pseudoenzyme in `getStandardKcat` to a reaction whose rows in `model.ec` all have no enzyme, which happens when none of its genes is in `uniprot.tsv` or `kegg.tsv`, and remove those rows, so that the reaction has one row (was: the row without an enzyme stayed, `fillZeroKcat` wrote the standard kcat and the source `standard` into it, and `applyKcatConstraints` gave it no protein cost, so the reaction was unconstrained under a source that says it is constrained).
+* Keep the kcat and the source of a row without an enzyme in `getStandardKcat` with `fillZeroKcat` true, as for a spontaneous reaction, which the filters keep out of the standard pseudoenzyme (was: the standard kcat and the source `standard`, which constrain nothing).
 * Refuse an OKP method without parameters in `kcatCombineParams.tsv` (CatRange) when `model_adapter.toml` is read and a stage combines it, with a message that lists the methods that can be combined (was: an error when the kcats were assigned).
 * Raise `kcatAssignment:config` for a select stage that lists `brenda`, `sabio_rk` or an unknown `database_` tier; the BRENDA rows are read through `database_exact`, `database_top` and `database_bottom` (was: the stage selected nothing, without a message).
 * Raise `collectKcats:noKcat`, which names the `data/kcats` folder, when `standard` is true and no source file gave a kcat for any reaction (was: every kcat was NaN with the source `standard`).

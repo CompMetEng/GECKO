@@ -16,7 +16,7 @@ enzyme_usage/getEnzymeUsage.m	tc0286, tc0507, tc0508, tc1073
 enzyme_usage/reportEnzymeUsage.m	tc0286, tc0508, tc0509, tc0932	
 enzyme_usage/getEnzymeBottlenecks.m	tc0024, tc0277, tc0278, tc0279, tc0280, tc0281, tc0282, tc0283, tc1075	
 gather_kcats/fuzzyKcatMatching.m	tc0010, tc0223, tc0224, tc0225, tc0226, tc0231, tc0239, tc0860, tc0861, tc0862, tc0863, tc0864	
-gather_kcats/getStandardKcat.m	tc0256, tc0257, tc0309, tc0310, tc0900, tc0901, tc0902	
+gather_kcats/getStandardKcat.m	tc0256, tc0257, tc0309, tc0310, tc0900, tc0901, tc0902, tc1077, tc1078	
 deprecated/mergeDLKcatAndFuzzyKcats.m	tc0011; tc0241; tc0703 (deprecation warning)	
 deprecated/readDLKcatOutput.m	tc0724 (forwards to kcatsFromDLKcat)	
 deprecated/runDLKcat.m	tc0724 (deprecation error)
