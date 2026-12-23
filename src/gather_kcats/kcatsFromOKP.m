@@ -17,7 +17,9 @@ function [kcatList, done] = kcatsFromOKP(model, varargin)
 %
 % The job of a method is kept in data/OKP_job_<method>.txt and its result
 % in data/OKP_output_<method>.csv. The job file records which job the stored
-% result came from; useStored only uses a result of the current job.
+% result came from; useStored only uses a result of the current job. It also
+% records the enzymes, sequences and SMILES of the model the job was submitted
+% for (see kcatSourceInputs), which the header of the source file repeats.
 %
 % An API key is needed. Keys are free: open
 % https://predictor.openkinetics.org/api-docs, click "Generate" in the "API
@@ -173,6 +175,7 @@ else
         if ~isempty(p.ecRxns)
             job.ecRxns = sprintf('%d', countRxns(p.ecRxns));
         end
+        job.inputs = jsonencode(kcatSourceInputs(model, {'enzymes', 'sequences', 'smiles'}));
         writeJobFile(jobFile, job);
     end
     [done, kcatList] = fetchOpenKineticsPredictor(model, job.jobId, p.wait, outFile, modelAdapter);
@@ -196,9 +199,13 @@ if p.save
         has = ~isnan(kcatList.similarity);
         kcatList.detail(has) = cellstr("similarity=" + string(kcatList.similarity(has)));
     end
+    inputs = struct();
+    if isfield(job, 'inputs')
+        inputs = jsondecode(job.inputs);
+    end
     saveKcatSource(model, kcatList, name, 'modelAdapter', modelAdapter, ...
         'generator', 'kcatsFromOKP', 'parameters', parameters, 'data', ['OKP job ' job.jobId], ...
-        'inputs', kcatSourceInputs(model, {'enzymes', 'sequences', 'smiles'}));
+        'inputs', inputs);
     fprintf('OKP (%s) kcats for %d reactions written to %s\n', method, ...
         numel(unique(kcatList.rxns(kcatList.kcats > 0))), file);
 end
@@ -246,7 +253,7 @@ end
 
 function writeJobFile(file, job)
 fid = fopen(file, 'w');
-for f = {'jobId','method','submittedAt','ecRxns','resultOf'}
+for f = {'jobId','method','submittedAt','ecRxns','inputs','resultOf'}
     if isfield(job, f{1})
         fprintf(fid, '%s: %s\n', f{1}, job.(f{1}));
     end
