@@ -264,12 +264,14 @@ for s = 1:numel(config.stages)
     idx = idx(open(idx));
     stage(idx) = {sprintf('%d', s)};
     [~, where] = ismember(merged.rxns, ecModel.ec.rxns);
-    valid = merged.kcats > 0;
-    for i = idx(:)'
-        values = merged.kcats(where == i & valid);
-        candidates(i) = numel(values);
-        spread(i) = log10(max(values)) - log10(min(values));
-    end
+    valid = merged.kcats > 0 & where > 0;
+    where = where(valid);
+    logKcat = log10(merged.kcats(valid));
+    total = [numel(stage) 1];
+    number = accumarray(where, 1, total);
+    valueRange = accumarray(where, logKcat, total, @max) - accumarray(where, logKcat, total, @min);
+    candidates(idx) = number(idx);
+    spread(idx) = valueRange(idx);
 end
 
 if config.isozymes && ~ecModel.ec.geckoLight

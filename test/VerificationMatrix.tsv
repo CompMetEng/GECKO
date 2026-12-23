@@ -27,7 +27,7 @@ gather_kcats/loadKcatSource.m	tc0071, tc0072, tc0073, tc0076, tc0077, tc0078, tc
 gather_kcats/kcatsFromBrenda.m	tc0074, tc0078, tc0226, tc1070	
 gather_kcats/kcatsFromDLKcat.m	tc0015, tc0727 (Docker replaced by a script), tc0035, tc0037, tc0074, tc0078, tc0303, tc0304, tc0701, tc0868, tc0869, tc1056, tc1059, tc1072 - the default 'via' reads data/DLKcat.tsv or goes to OKP (tc0701 stops at the missing API key)	
 gather_kcats/kcatsFromOKP.m	tc0023 (input of a job), tc0030 (fetch with a replaced webread), tc0069 (CatRange), tc0075, tc0865, tc0866, tc1040, tc1057, tc1058 - reads a stored result; the submit request itself needs the OKP service	
-gather_kcats/collectKcats.m	tc0079, tc0080, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0098, tc0300, tc0714, tc0725, tc0900, tc0903, tc0904, tc0908, tc0911	
+gather_kcats/collectKcats.m	tc0079, tc0080, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0098, tc0300, tc0714, tc0725, tc0900, tc0903, tc0904, tc0908, tc0911, tc1064	
 gather_kcats/assignKcats.m	tc0079, tc0083, tc0900	
 gather_kcats/updateKcatSources.m	tc0082, tc0087, tc0702 (dlkcat without data/DLKcat.tsv needs an OKP key), tc0871, tc1040, tc1054, tc1055, tc1068	
 gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0306, tc0721, tc0723, tc0873, tc0907	
@@ -57,8 +57,8 @@ utilities/upgradeGECKOproject.m	tc0094, tc0099, tc0994, tc0995, tc0996, tc0997
 utilities/warnOnGlpk.m	tc0771, tc1003	
 gather_kcats/reviewKcatAssignment.m	Has only been tested by running it manually, not tested by test cases
 gather_kcats/ecStatsFromBrenda.m	Not verified against real BRENDA data in this environment -- see its own TODO comment
-gather_kcats/mergeKcats.m	tc0240, tc0301	
-gather_kcats/reviewKcatAssignment.m	tc0402 (the ec-maximum check), tc0909 (the isozymes of a light model); the other checks have only been tested by running it manually
+gather_kcats/mergeKcats.m	tc0240, tc0301, tc1063	
+gather_kcats/reviewKcatAssignment.m	tc0402 (the ec-maximum check), tc1060, tc1061, tc1062, tc0909 (the isozymes of a light model); the other checks have only been tested by running it manually
 gather_kcats/ecStatsFromBrenda.m	tc0400, tc0401 - not verified against a real BRENDA pull
 gather_kcats/mergeKcats.m	tc0240	
 get_enzyme_data/applyECcodes.m	tc0841	

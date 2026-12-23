@@ -70,8 +70,8 @@ function [model, rxnUpdated, notMatch] = applyCustomKcats(model, varargin)
 % model, before _EXP_ suffixes were added by makeEcModel. Reaction
 % directionality IS however specified, with a _REV suffix. Example entries:
 %
-% - 'r_0001' will match r_0001, r_0001_EXP_1, r_0001_EXP_2 etc., but not r_0001_REV, r_0001_EXP_1_REV etc.
-% - 'r_0001_REV' will match r_0001_REV, r_0001_EXP_1_REV, r_0001_EXP_2_REV, etc., but not r_0001, r_0001_EXP_1 etc.
+% - 'r_0001' will match r_0001, r_0001_EXP_1, r_0001_EXP_2 etc., but not r_0001_REV, r_0001_REV_EXP_1 etc.
+% - 'r_0001_REV' will match r_0001_REV, r_0001_REV_EXP_1, r_0001_REV_EXP_2, etc., but not r_0001, r_0001_EXP_1 etc.
 %
 % Multiple identifiers should be comma separated (e.g. r_0001, r_0002).
 %
