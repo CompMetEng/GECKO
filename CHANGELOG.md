@@ -162,7 +162,7 @@
 
 ### Tutorials
 
-* Use the yeast-GEM of its `develop` branch (commit `9ddc715`, to be released as 9.2.0) in `tutorials/full_ecModel`.
+* Use yeast-GEM 9.1.2 in `tutorials/full_ecModel`.
 * Take the anaerobic conditions of `tutorials/full_ecModel` from `data/conditions/anaerobic.yml`, the condition file of yeast-GEM (was: a list of changes in `code/anaerobicModel_GECKO.m`).
 * Block both directions of the reactions that the anaerobic condition closes (was: only the forward one, so the `_REV` reaction could still carry flux).
 * Name HiGHS as the solver to use without a Gurobi licence.

@@ -36,9 +36,8 @@ GECKOInstaller.install
 %createGECKOproject('name', 'ecYeastGEM', 'path', pwd);
 
 % model_adapter.toml of this project sets, among others:
-% - conv_gem: the starting GEM in models/yeast-GEM.yml, the develop version
-%   of yeast-GEM of 2026-12-19 (commit 9ddc715), which precedes release
-%   9.2.0;
+% - conv_gem: the starting GEM in models/yeast-GEM.yml, yeast-GEM release
+%   9.1.2;
 % - org_name, c_source (r_1714, glucose exchange), bio_rxn (r_4041,
 %   biomass) and enzyme_comp (cytoplasm);
 % - sigma, p_tot, f and gr_exp for the protein pool and the target growth

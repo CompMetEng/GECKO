@@ -2,9 +2,9 @@
 # generator: kcatsFromECTree (GECKO )
 # parameters: {"k":5}
 # data: BRENDA release 2026.1
-# inputs: {"ec":"09625828e002f8a41b75444a80097eb5a18e7f1fc871e7b04b842d34d5d9862e"}
+# inputs: {"ec":"aa8b8a05be32fcea2a796b2493a35ee22a33f8953a019a161e7a424bc032b523"}
 # kind: gathered
-# created: 2026-12-22T19:55:16Z
+# created: 2026-12-24T23:34:47Z
 rxn	enzymes	substrate	kcat	log10_sd	source	detail	ec_code	note
 r_0001	P00044 + P32891		3.9074921086243495		ec_tree	n=11; depth=4	1.1.2.4	
 r_0001	P00044 + P39976		3.9074921086243495		ec_tree	n=11; depth=4	1.1.2.4	
@@ -157,12 +157,9 @@ r_0126	P25628		1.4533480459309036		ec_tree	n=0; depth=3	2.3.1.26
 r_0126_REV	P25628		1.4533480459309036		ec_tree	n=0; depth=3; direction=reverse	2.3.1.26	
 r_0127	P25628		1.4533480459309036		ec_tree	n=0; depth=3	2.3.1.26	
 r_0127	P53629		1.4533480459309036		ec_tree	n=0; depth=3	2.3.1.26	
-r_0127_REV	P25628		1.4533480459309036		ec_tree	n=0; depth=3; direction=reverse	2.3.1.26	
-r_0127_REV	P53629		1.4533480459309036		ec_tree	n=0; depth=3; direction=reverse	2.3.1.26	
 r_0128	P25628		1.4533480459309036		ec_tree	n=0; depth=3	2.3.1.26	
 r_0128_REV	P25628		1.4533480459309036		ec_tree	n=0; depth=3; direction=reverse	2.3.1.26	
 r_0129	P25628		1.4533480459309036		ec_tree	n=0; depth=3	2.3.1.26	
-r_0129_REV	P25628		1.4533480459309036		ec_tree	n=0; depth=3; direction=reverse	2.3.1.26	
 r_0130	P25628		1.4533480459309036		ec_tree	n=0; depth=3	2.3.1.26	
 r_0130_REV	P25628		1.4533480459309036		ec_tree	n=0; depth=3; direction=reverse	2.3.1.26	
 r_0131	P25628		1.4533480459309036		ec_tree	n=0; depth=3	2.3.1.26	
