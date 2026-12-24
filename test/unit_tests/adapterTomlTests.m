@@ -227,6 +227,9 @@ function testCreateGECKOprojectToml_tc0068(testCase)
     verifyEqual(testCase, adapter.params.evotune.kcatSources, {'custom','brenda','ec_tree','combined'})
     verifyEqual(testCase, adapter.params.evotune.sigma0logSource, [0.1; 0.2; 0.3; 0.4])
     verifyFalse(testCase, isfield(adapter.params, 'gR_exp'))
+    % The template leaves the two reaction identifiers to the user.
+    verifyEmpty(testCase, adapter.params.c_source)
+    verifyEmpty(testCase, adapter.params.bioRxn)
     verifyEqual(testCase, adapter.params.spontaneous.name_contains, 'spontaneous')
 end
 
