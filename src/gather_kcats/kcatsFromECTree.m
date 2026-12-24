@@ -28,8 +28,9 @@ function kcatList = kcatsFromECTree(model, varargin)
 %     for which model.ec.rxns kcats are estimated, as a logical vector, as
 %     indices or as names of model.ec.rxns (default: all). A reaction named
 %     more than once gives one row. An index or a name that model.ec.rxns
-%     does not hold raises kcatsFromECTree:ecRxns. An empty ecRxns given
-%     explicitly selects no reaction (geckopy raises for it).
+%     does not hold raises kcatsFromECTree:ecRxns, and so does an ecRxns
+%     that selects no reaction, such as [] or a logical vector without a
+%     true entry.
 % measurements : struct
 %     BRENDA measurement table (default: loadBrendaMeasurements with the
 %     model adapter).
@@ -68,7 +69,7 @@ p = parseRAVENargs(varargin, { ...
     'modelAdapter', []});
 modelAdapter = p.modelAdapter;
 hasSubset = any(strcmp(cellfun(@char, varargin(1:2:end), 'UniformOutput', false), 'ecRxns'));
-p.ecRxns = ecRxnsToLogical(model, p.ecRxns);
+p.ecRxns = ecRxnsToLogical(model, p.ecRxns, hasSubset, 'kcatsFromECTree:ecRxns');
 if isempty(modelAdapter)
     modelAdapter = ModelAdapterManager.getDefault();
     if isempty(modelAdapter)
@@ -118,36 +119,6 @@ if p.save
         'data', release, 'inputs', kcatSourceInputs(model, {'ec'}));
     fprintf('EC-tree kcats for %d reactions written to %s\n', numel(kcatList.rxns), file);
 end
-end
-
-function ecRxns = ecRxnsToLogical(model, ecRxns)
-% ecRxns as a logical vector over model.ec.rxns, from a logical vector, indices or names.
-if isempty(ecRxns)
-    ecRxns = false(numel(model.ec.rxns), 1);
-    return
-end
-if islogical(ecRxns)
-    if numel(ecRxns) ~= numel(model.ec.rxns)
-        error('kcatsFromECTree:ecRxns', 'A logical ecRxns needs %d entries, one per row of model.ec.rxns.', numel(model.ec.rxns))
-    end
-    ecRxns = ecRxns(:);
-    return
-end
-selected = false(numel(model.ec.rxns), 1);
-if isnumeric(ecRxns)
-    if any(ecRxns < 1 | ecRxns > numel(selected) | ecRxns ~= round(ecRxns))
-        error('kcatsFromECTree:ecRxns', 'ecRxns has an index outside model.ec.rxns (%d rows).', numel(selected))
-    end
-    selected(ecRxns) = true;
-else
-    names = cellstr(ecRxns);
-    missing = setdiff(names, model.ec.rxns);
-    if ~isempty(missing)
-        error('kcatsFromECTree:ecRxns', 'Not in model.ec.rxns: %s.', strjoin(missing, ', '))
-    end
-    selected(ismember(model.ec.rxns, names)) = true;
-end
-ecRxns = selected;
 end
 
 function n = countRxns(ecRxns)

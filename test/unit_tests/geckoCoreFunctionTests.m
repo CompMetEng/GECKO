@@ -649,6 +649,12 @@ function testKcatsFromDLKcatDockerSubset_tc0015(testCase)
     verifyEqual(testCase,kcatList.rxns', {'R2a_EXP_1','R2a_EXP_1','R2a_EXP_2'})
     verifyEqual(testCase,kcatList.genes', {'G1','G2','G3'})
     verifyEqual(testCase,kcatList.substrates', {'m1','m1','m1'})
+
+    % The same subset as names and as indices gives the same rows.
+    byName = runDLKcatWithFakeDocker(testCase, ecModel, adapter, {'R2a_EXP_1','R2a_EXP_2'});
+    verifyEqual(testCase, byName.rxns, kcatList.rxns)
+    byIndex = runDLKcatWithFakeDocker(testCase, ecModel, adapter, find(ecRxns));
+    verifyEqual(testCase, byIndex.rxns, kcatList.rxns)
 end
 
 
@@ -2609,7 +2615,9 @@ function testKcatsFromDLKcatViaDefault_tc0701(testCase)
     % An ecRxns that is given but selects nothing is an error; leaving it out
     % predicts for all reactions.
     verifyError(testCase, @() kcatsFromDLKcat(ecModel, 'via', 'okp', 'ecRxns', [], ...
-        'save', false, 'modelAdapter', adapter), 'kcatsFromOKP:ecRxns')
+        'save', false, 'modelAdapter', adapter), 'kcatsFromDLKcat:ecRxns')
+    verifyError(testCase, @() kcatsFromDLKcat(ecModel, 'via', 'okp', 'ecRxns', {'nope'}, ...
+        'save', false, 'modelAdapter', adapter), 'kcatsFromDLKcat:ecRxns')
 end
 
 
@@ -3274,8 +3282,14 @@ function kcatList = runDLKcatWithFakeDocker(testCase, ecModel, adapter, ecRxns)
     cleanupDirs = onCleanup(@() cellfun(@(d) rmdir(d, 's'), {project, binDir}));
     adapter.params.path = project;
     ecModel.metSmiles = repmat({'C'}, numel(ecModel.mets), 1);
-    [~, kcatList] = evalc(['kcatsFromDLKcat(ecModel, ''via'', ''docker'', ''ecRxns'', ecRxns, ' ...
-        '''save'', false, ''modelAdapter'', adapter)']);
+    if isempty(ecRxns)
+        % An empty ecRxns is an error: leave the option out for all reactions.
+        [~, kcatList] = evalc(['kcatsFromDLKcat(ecModel, ''via'', ''docker'', ' ...
+            '''save'', false, ''modelAdapter'', adapter)']);
+    else
+        [~, kcatList] = evalc(['kcatsFromDLKcat(ecModel, ''via'', ''docker'', ''ecRxns'', ecRxns, ' ...
+            '''save'', false, ''modelAdapter'', adapter)']);
+    end
     verifyTrue(testCase, all(kcatList.kcats == 2.5))
 end
 
