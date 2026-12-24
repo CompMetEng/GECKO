@@ -24,10 +24,11 @@ f = 0.5
 # default.
 # gr_exp =
 
-# Exchange reaction of glucose, or another preferred carbon source.
-c_source = "r_1714"
-# Biomass pseudoreaction.
-bio_rxn = "r_4041"
+# Exchange reaction of glucose, or another preferred carbon source. In
+# yeast-GEM this is "r_1714".
+# c_source = ""
+# Biomass pseudoreaction. In yeast-GEM this is "r_4041".
+# bio_rxn = ""
 # Compartment of the protein pseudometabolites. They can all sit in one
 # compartment, whichever compartments the enzymes act in; typically the
 # cytoplasm.

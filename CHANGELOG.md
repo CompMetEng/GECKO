@@ -152,6 +152,7 @@
 * Group the rows of a reaction once in `mergeKcats` and `collectKcats` (was: a search over the whole list per reaction, which took minutes for a genome-scale model); the results are the same.
 * Say in the help of `removeStandardKcat` that the rows of the standard pseudoenzyme are removed with it, also when they have a tuning status (was: a row with a tuning status is kept, which holds for the rows of real enzymes).
 * Name the reverse isozymes `r_0001_REV_EXP_1` in the help of `applyCustomKcats` (was: `r_0001_EXP_1_REV`, which `makeEcModel` does not produce).
+* Write `c_source` and `bio_rxn` commented out in `adapterTemplate.toml`, which `createGECKOproject` copies into a new project, and name the yeast-GEM identifiers in their comments (was: `c_source = "r_1714"` and `bio_rxn = "r_4041"`, so a project for any other GEM started with the two reaction identifiers of yeast-GEM).
 
 ### Tutorials
 
