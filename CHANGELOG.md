@@ -39,6 +39,8 @@
 * Raise `reviewKcatAssignment:include` in `reviewKcatAssignment` for an `include` name other than `standard-fallback` and `tied-isozymes` (was: the name had no effect).
 * Raise `sensitivityTuning:protToIgnore` in `sensitivityTuning` for a protein that no reaction of the model uses, in the full and in the light ecModel (was: an error about a non-scalar uniform output in the full ecModel, and the protein was ignored in the light one).
 * Use the objective value of the model as the growth rate of a sigma in `sigmaFitter`, as `sigma_fitter` of geckopy does (was: the flux of the objective reaction, so a weight on it was left out, and a model with more than one objective reaction fitted the wrong sigma or stopped with an index error).
+* Rank the enzymes in `relaxProteomicsGreedy` by the effect of their usage bound on growth, the reduced cost of the usage reaction (was: the largest absolute shadow price of the protein, which an enzyme below its bound also has when the protein pool limits growth) (#35).
+* Stop `relaxProteomicsGreedy` with the warning `relaxProteomicsGreedy:notLimiting` and `converged` false when no remaining enzyme bound limits growth (was: the other enzymes were relaxed one by one, until none was left or `maxIterations` raised an error) (#35).
 
 ### Fixes
 

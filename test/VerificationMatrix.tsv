@@ -52,7 +52,7 @@ limit_proteins/calculateFfactor.m	tc0502, tc1045
 limit_proteins/constrainEnzConcs.m	tc0503, tc0296, tc0297, tc0716, tc1048	
 limit_proteins/constrainFluxData.m	tc0505	
 limit_proteins/fillEnzConcs.m	tc0504, tc0934, tc1047	
-limit_proteins/relaxProteomicsGreedy.m	tc0511, tc0707, tc0708, tc0726, tc1041	
+limit_proteins/relaxProteomicsGreedy.m	tc0026, tc0027, tc0028, tc0511, tc0707, tc0708, tc0726, tc1041	
 limit_proteins/relaxEnzConcs.m	tc0715, tc0728 (perComplex), tc0931, tc1041, tc1042, tc1048	
 utilities/upgradeGECKOproject.m	tc0094, tc0099, tc0994, tc0995, tc0996, tc0997	
 utilities/warnOnGlpk.m	tc0771, tc1003	

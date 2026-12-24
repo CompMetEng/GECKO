@@ -1401,27 +1401,32 @@ end
 
 
 function testRelaxProteomicsGreedyExhaustsCandidates_tc0027(testCase)
-    % Verifies that when minimalGrowth is unreachable, relaxProteomicsGreedy
-    % relaxes every eligible enzyme (P5 then P4, in shadow-price order) and
-    % returns normally with converged=false, reporting finalGrowth=90, once
-    % candidates run out -- distinct from the maxIterations case below,
-    % which raises an error instead.
+    % When minimalGrowth is unreachable, relaxProteomicsGreedy relaxes P5,
+    % whose bound limits growth, and returns with converged false and growth
+    % 90. The bound of P4 does not limit growth, so P4 is not relaxed.
     ecModel = fixtureForRelaxProteomicsGreedy();
-    result = relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000);
+    [result, relaxedModel] = relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000);
     verifyFalse(testCase, result.converged)
     verifyEqual(testCase, result.finalGrowth, 90, 'AbsTol', 1e-9)
-    verifyEqual(testCase, sort(fieldnames(result.relaxed)), sort({'P5';'P4'}))
+    verifyEqual(testCase, fieldnames(result.relaxed), {'P5'})
+    verifyEqual(testCase, relaxedModel.ub(strcmp(relaxedModel.rxns, 'usage_prot_P4')), 5)
+
+    % The protein pool limits growth at 90 and P5 is used below its bound.
+    % The balance of P5 has the shadow price of its share of the pool, and
+    % relaxing P5 does not raise growth.
+    ecModel.ub(strcmp(ecModel.rxns, 'usage_prot_P5')) = 900;
+    result = relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000);
+    verifyEqual(testCase, result.finalGrowth, 90, 'AbsTol', 1e-9)
+    verifyEmpty(testCase, fieldnames(result.relaxed))
 end
 
 
 function testRelaxProteomicsGreedyMaxIterationsRaises_tc0028(testCase)
-    % Verifies that maxIterations=1 stops relaxProteomicsGreedy after
-    % relaxing only P5 (growth=90, still below the unreachable target) while
-    % an eligible candidate (P4) remains: this raises an error rather than
-    % returning as if converged or exhausted.
+    % With no relaxation allowed, relaxProteomicsGreedy raises an error while
+    % the bound of P5 still limits growth below the target.
     ecModel = fixtureForRelaxProteomicsGreedy();
     try
-        relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000, 'maxIterations', 1);
+        relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000, 'maxIterations', 0);
         raised = false;
     catch
         raised = true;
@@ -3053,16 +3058,17 @@ function testLegacyCustomKcats_tc0725(testCase)
 end
 
 function testRelaxProteomicsGreedyLastIterationUsesUpCandidates_tc0726(testCase)
-    % When the last allowed relaxation uses up the candidates (P5, then P4)
-    % without reaching the target, relaxProteomicsGreedy warns and returns
+    % When no bound limits growth after the last allowed relaxation (P5) and
+    % the target is not reached, relaxProteomicsGreedy warns and returns
     % converged false instead of raising the iteration error.
     ecModel = fixtureForRelaxProteomicsGreedy();
     lastwarn('', '');
-    result = relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000, 'maxIterations', 2);
+    result = relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000, 'maxIterations', 1);
     verifyFalse(testCase, result.converged)
-    verifyEqual(testCase, sort(fieldnames(result.relaxed)), sort({'P5';'P4'}))
+    verifyEqual(testCase, fieldnames(result.relaxed), {'P5'})
     verifyEqual(testCase, result.finalGrowth, 90, 'AbsTol', 1e-9)
-    verifySubstring(testCase, lastwarn(), 'no more candidates')
+    [~, warnId] = lastwarn();
+    verifyEqual(testCase, warnId, 'relaxProteomicsGreedy:notLimiting')
 end
 
 function testKcatsFromDLKcatDockerInput_tc0727(testCase)
