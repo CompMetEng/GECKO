@@ -160,6 +160,12 @@
 * Name the reverse isozymes `r_0001_REV_EXP_1` in the help of `applyCustomKcats` (was: `r_0001_EXP_1_REV`, which `makeEcModel` does not produce).
 * Write `c_source` and `bio_rxn` commented out in `adapterTemplate.toml`, which `createGECKOproject` copies into a new project, and name the yeast-GEM identifiers in their comments (was: `c_source = "r_1714"` and `bio_rxn = "r_4041"`, so a project for any other GEM started with the two reaction identifiers of yeast-GEM).
 
+### Installation
+
+* New: every release has the package `GECKO-<version>-full.zip`, which holds the BRENDA files, so that GECKO runs without a download.
+* New: every release has GECKO as MATLAB Add-On `GECKO Toolbox` (`GECKO-<version>.mltbx`), which holds the same files.
+* Leave the MATLAB path unchanged in `GECKOInstaller.install` for an Add-On, whose path MATLAB sets, and raise `GECKO:addOn` in `GECKOInstaller.uninstall`, which names the steps to uninstall it (was: MATLAB added the Add-On to the path again at the next start).
+
 ### Tutorials
 
 * Use yeast-GEM 9.1.2 in `tutorials/full_ecModel`.

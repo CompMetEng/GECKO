@@ -32,12 +32,18 @@ classdef GECKOInstaller
                         'resolving the conflicting functions.'])
                 end
             end
-            addpath(paths);
-            savepath;
+            if ~GECKOInstaller.isAddOnFolder(sourceDir) % MATLAB sets the path of an Add-On
+                addpath(paths);
+                savepath;
+            end
             GECKOInstaller.checkGECKOversion;
         end
         function uninstall
             sourceDir = fileparts(which(mfilename));
+            if GECKOInstaller.isAddOnFolder(sourceDir)
+                error('GECKO:addOn', ['This GECKO version is installed as MATLAB Add-On. Uninstall it under ' ...
+                    'Add-Ons > Manage Add-Ons (from R2025a: the Add-Ons panel).'])
+            end
             paths = GECKOInstaller.GetFilteredSubPaths(sourceDir, GECKOInstaller.FILE_FILTER);
             rmpath(paths);
             savepath;
@@ -148,6 +154,19 @@ classdef GECKOInstaller
     end
 
     methods (Static, Hidden)
+        function yes = isAddOnFolder(folder)
+            % isAddOnFolder  True for a folder below the installation folder
+            % of MATLAB Add-Ons, which has the name 'MATLAB Add-Ons' unless
+            % the user changed the setting.
+            yes = contains(folder, 'MATLAB Add-Ons');
+            try
+                s = settings;
+                addOnFolder = char(s.matlab.addons.InstallationFolder.ActiveValue);
+                yes = yes || (~isempty(addOnFolder) && startsWith(folder, [addOnFolder filesep]));
+            catch
+            end
+        end
+
         function text = updateInstructions(hasGit)
             % updateInstructions  How to update a GECKO that is a git clone
             % (hasGit true) or a downloaded copy (false).

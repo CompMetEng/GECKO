@@ -3535,6 +3535,14 @@ function testGECKOInstallerUpdateInstructions_tc0991(testCase)
     verifySubstring(testCase, notClone, 'gecko-docs.readthedocs.io')
 end
 
+function testGECKOInstallerRecognisesAddOn(testCase)
+    % MATLAB sets the path of an Add-On, so install and uninstall of
+    % GECKOInstaller leave it unchanged; any other folder is no Add-On.
+    verifyTrue(testCase, GECKOInstaller.isAddOnFolder( ...
+        fullfile('home', 'MATLAB Add-Ons', 'Toolboxes', 'GECKO Toolbox')))
+    verifyFalse(testCase, GECKOInstaller.isAddOnFolder(fullfile('home', 'GECKO')))
+end
+
 function testGECKOInstallerFilterIgnoresFoldersAboveGECKO_tc0992(testCase)
     % GECKO is in <tmp>/mydocs/GECKO: "doc" is in the name of a folder above
     % it, which must not remove every path. Below the root, the folders
