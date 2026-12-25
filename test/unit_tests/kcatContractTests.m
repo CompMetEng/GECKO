@@ -119,8 +119,8 @@ function testEcTreeEstimateRejectsNaNK_tc0307(testCase)
 end
 
 function testKcatsFromECTreeSubset_tc0308(testCase)
-    % An explicit empty ecRxns selects no reaction; a reaction named twice
-    % gives one row.
+    % An ecRxns that is given and selects no reaction is an error; a
+    % reaction named twice gives one row.
     [model, adapter] = kcatProject();
     ecs = unique(strtrim(split(strjoin(model.ec.eccodes(~cellfun(@isempty, model.ec.eccodes)), ';'), ';')));
     ecs = ecs(~cellfun(@isempty, ecs));
@@ -130,8 +130,10 @@ function testKcatsFromECTreeSubset_tc0308(testCase)
     verifyGreaterThanOrEqual(testCase, numel(withEc), 2)
     everything = kcatsFromECTree(model, 'measurements', m, 'save', false, 'modelAdapter', adapter);
     verifyEqual(testCase, numel(everything.rxns), numel(withEc))
-    none = kcatsFromECTree(model, 'measurements', m, 'save', false, 'modelAdapter', adapter, 'ecRxns', []);
-    verifyEmpty(testCase, none.rxns)
+    verifyError(testCase, @() kcatsFromECTree(model, 'measurements', m, 'save', false, ...
+        'modelAdapter', adapter, 'ecRxns', []), 'kcatsFromECTree:ecRxns')
+    verifyError(testCase, @() kcatsFromECTree(model, 'measurements', m, 'save', false, ...
+        'modelAdapter', adapter, 'ecRxns', false(numel(model.ec.rxns), 1)), 'kcatsFromECTree:ecRxns')
     twice = kcatsFromECTree(model, 'measurements', m, 'save', false, 'modelAdapter', adapter, ...
         'ecRxns', [withEc(1); withEc(2); withEc(2)]);
     verifyEqual(testCase, twice.rxns, model.ec.rxns(withEc(1:2)))

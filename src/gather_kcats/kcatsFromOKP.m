@@ -51,7 +51,10 @@ function [kcatList, done] = kcatsFromOKP(model, varargin)
 % ecRxns : logical, double or cell
 %     for which model.ec.rxns kcats are predicted (default: all), as a
 %     logical vector, as indices, or as names of model.ec.rxns. Only used
-%     when a job is submitted.
+%     when a job is submitted. An index or a name that model.ec.rxns does
+%     not hold raises kcatsFromOKP:ecRxns, and so does an ecRxns that
+%     selects no reaction, such as [] or a logical vector without a true
+%     entry.
 % jobTag : char
 %     keeps the job, its input and its result apart from the job of the
 %     method without a tag: they are read and written as
@@ -132,7 +135,7 @@ if ~isempty(jobTag)
     tag = [tag '__' jobTag];
 end
 ecRxnsGiven = ismember('ecRxns', cellfun(@char, varargin(1:2:end), 'UniformOutput', false));
-p.ecRxns = ecRxnsToLogical(model, p.ecRxns, ecRxnsGiven);
+p.ecRxns = ecRxnsToLogical(model, p.ecRxns, ecRxnsGiven, 'kcatsFromOKP:ecRxns');
 dataDir = fullfile(params.path, 'data');
 jobFile = fullfile(dataDir, ['OKP_job_' tag '.txt']);
 outFile = fullfile(dataDir, ['OKP_output_' tag '.csv']);
@@ -259,37 +262,6 @@ for f = {'jobId','method','submittedAt','ecRxns','inputs','resultOf'}
     end
 end
 fclose(fid);
-end
-
-function ecRxns = ecRxnsToLogical(model, ecRxns, given)
-% ecRxns as a logical vector over model.ec.rxns, from a logical vector, indices or names.
-if isempty(ecRxns)
-    if given
-        error('kcatsFromOKP:ecRxns', 'ecRxns selects no reaction; leave it out to predict for all reactions.')
-    end
-    return
-end
-if islogical(ecRxns)
-    if numel(ecRxns) ~= numel(model.ec.rxns)
-        error('kcatsFromOKP:ecRxns', 'A logical ecRxns needs %d entries, one per row of model.ec.rxns.', numel(model.ec.rxns))
-    end
-    return
-end
-selected = false(numel(model.ec.rxns), 1);
-if isnumeric(ecRxns)
-    if any(ecRxns < 1 | ecRxns > numel(selected) | ecRxns ~= round(ecRxns))
-        error('kcatsFromOKP:ecRxns', 'ecRxns has an index outside model.ec.rxns (%d rows).', numel(selected))
-    end
-    selected(ecRxns) = true;
-else
-    names = cellstr(ecRxns);
-    missing = setdiff(names, model.ec.rxns);
-    if ~isempty(missing)
-        error('kcatsFromOKP:ecRxns', 'Not in model.ec.rxns: %s.', strjoin(missing, ', '))
-    end
-    selected(ismember(model.ec.rxns, names)) = true;
-end
-ecRxns = selected;
 end
 
 function n = countRxns(ecRxns)

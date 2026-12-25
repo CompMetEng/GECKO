@@ -2,9 +2,9 @@
 # generator: kcatsFromBrenda (GECKO )
 # parameters: {"aggregation":"median","force_wildcard_level":0}
 # data: BRENDA release 2026.1
-# inputs: {"ec":"09625828e002f8a41b75444a80097eb5a18e7f1fc871e7b04b842d34d5d9862e"}
+# inputs: {"ec":"aa8b8a05be32fcea2a796b2493a35ee22a33f8953a019a161e7a424bc032b523"}
 # kind: gathered
-# created: 2026-12-22T19:55:15Z
+# created: 2026-12-24T23:34:45Z
 rxn	enzymes	substrate	kcat	log10_sd	source	detail	ec_code	note
 r_0001	P00044 + P32891	(R)-lactate; ferricytochrome c	4.185		brenda	wc=0; origin=2	1.1.2.4	
 r_0001	P00044 + P39976	(R)-lactate; ferricytochrome c	4.185		brenda	wc=0; origin=2	1.1.2.4;1.1.99.40	
@@ -157,12 +157,9 @@ r_0126	P25628	oleoyl-CoA; episterol	0.0037561583333333335		brenda	wc=0; origin=6
 r_0126_REV	P25628	coenzyme A; episteryl oleate	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	
 r_0127	P25628	oleoyl-CoA; ergosterol	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	
 r_0127	P53629	oleoyl-CoA; ergosterol	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	
-r_0127_REV	P25628	coenzyme A; ergosteryl oleate	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	
-r_0127_REV	P53629	coenzyme A; ergosteryl oleate	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	
 r_0128	P25628	oleoyl-CoA; fecosterol	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	
 r_0128_REV	P25628	coenzyme A; fecosteryl oleate	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	
 r_0129	P25628	oleoyl-CoA; lanosterol	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	
-r_0129_REV	P25628	coenzyme A; lanosteryl oleate	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	
 r_0130	P25628	oleoyl-CoA; zymosterol	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	
 r_0130_REV	P25628	coenzyme A; zymosteryl oleate	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	
 r_0131	P25628	palmitoleoyl-CoA(4-); episterol	0.0037561583333333335		brenda	wc=0; origin=6	2.3.1.26	

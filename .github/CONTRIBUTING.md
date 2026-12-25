@@ -166,26 +166,13 @@ GECKO follows [semantic versioning](https://semver.org/):
 
 `version.txt` and the version in the first sentence of the `README.md` after "About GECKO" are release-only: they exist on `main` and never on `develop`, which is ahead of the last release by an unknown number of changes. A check on every pull request into `develop` rejects `version.txt`.
 
+Every pull request to `develop` that users notice adds an entry to the section `Unreleased` of `CHANGELOG.md`. That section becomes the text of the next release.
+
 When releasing, please follow these steps:
 
-1. Create the branch `release/<version>` from `develop`, with two changes:
-   - Add `version.txt` containing the version, e.g. `4.0.0b2`.
-   - In `README.md`, replace "This is the development version of GECKO 4." by "This is GECKO **<version>**."
-2. Create a pull request from `release/<version>` to `main`:
-   - Specify the intended version in the title, e.g. `GECKO 3.0.1`
-   - Indicating all new features/fixes/etc. and referencing every previous pull request included (examples [here](https://github.com/CompMetEng/GECKO/releases)). The description is the release text, as GECKO has no changelog file.
-   - If any [issue](https://github.com/CompMetEng/GECKO/issues) gets solved in the release, write in the pull request description "Closes #X", where "X" is the issue number. That way the issue will be automatically closed after merge.
-3. Wait at least a day for at least one approval. The GitHub Actions must also pass successfully.
-4. Merge the pull request into `main` with the option "Create a merge commit", **not** "Squash and merge".
-5. Make the [new release](https://github.com/CompMetEng/GECKO/releases/new) at GitHub:
-   - Define a new tag with the version, without prefix: e.g. `4.0.0b2`, as the existing tags.
-   - Copy the description from the pull request of step 2.
-6. Bring `main` back into `develop` through a pull request from a branch cut from `develop`, without the release-only changes:
-   ```
-   git checkout -b sync/main-to-develop-<version> origin/develop
-   git merge --no-commit --no-ff origin/main
-   git rm --cached version.txt
-   git checkout origin/develop -- README.md
-   git commit -m "chore: merge main into develop after <version>"
-   ```
-   Merge this pull request with "Create a merge commit". `develop` then contains `main`, and the next release pull request shows only the changes since this release.
+1. Start the workflow [Prepare release](https://github.com/CompMetEng/GECKO/actions/workflows/prepare-release.yml) with the version, for example `4.0.0` (the tags have no `v`). It releases `develop`, or another branch, tag or commit given as `source`. It creates the branch `release/<version>` with `version.txt` and the version in `CHANGELOG.md` and `README.md`.
+2. Open the pull request to `main` with the link in the run summary, and check it. Write "Closes #X" in the description for every [issue](https://github.com/CompMetEng/GECKO/issues) that the release solves. Wait at least a day for at least one approval; the GitHub Actions must also pass. Merge it with "Create a merge commit", **not** "Squash and merge".
+3. The workflow [Release packages](https://github.com/CompMetEng/GECKO/actions/workflows/release-bundle.yml) creates a draft release with the full package (GECKO with the BRENDA files), and with the MATLAB Add-On if the repository variable `ADDON_IDENTIFIER` holds its identifier. Check the files and the text, and publish the draft. GitHub then creates the tag, and [MATLAB File Exchange](https://www.mathworks.com/matlabcentral/fileexchange/185629-gecko-toolbox) takes the Add-On from the release. The workflow [Upload to Zenodo](https://github.com/CompMetEng/GECKO/actions/workflows/zenodo.yml) makes a new version of the [GECKO record](https://doi.org/10.5281/zenodo.7699818) with the full package, except for a pre-release.
+4. The workflow [Merge main into develop](https://github.com/CompMetEng/GECKO/actions/workflows/merge-back.yml) creates a branch from `develop` with the release, without `version.txt` and with the `README.md` of `develop`. Open the pull request with the link in the run summary, and merge it with "Create a merge commit". A squash merge makes the next release conflict with `main`.
+
+A fix of a release without the other changes of `develop` is made on a branch from the tag of the release. Add a section `## Unreleased` with the fix to its `CHANGELOG.md`, and give the branch as `source`.

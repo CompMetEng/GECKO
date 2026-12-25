@@ -29,12 +29,18 @@
 * Leave a `dlkcat` or `okp_<method>` file that was gathered for some of the reactions only out of the files that `updateKcatSources` gathers again, because gathering it reads the prediction of the same job, and give in its note the call that runs the method for all reactions (was: the file was reported as current).
 * Raise `kcatsFromHomologs:k` in `kcatsFromHomologs` for a `k` that is not a finite whole number of 1 or higher (was: an index error or a kcat of NaN; `Inf` used every homolog and was recorded as the `k` of the source file).
 * Take `ecRxns` of `kcatsFromECTree` as a logical vector, as indices or as names of `model.ec.rxns`, and raise `kcatsFromECTree:ecRxns` for a logical vector of another length than `model.ec.rxns`, an index outside it, or a name it does not hold (was: names and indices outside the rows stopped with an indexing error of MATLAB, and a logical vector shorter than `model.ec.rxns` selected the reactions it covered).
+* Raise `kcatsFromECTree:ecRxns` for an `ecRxns` that is given and selects no reaction, such as `[]` or a logical vector without a true entry (was: kcats were estimated for no reaction and an empty source file was written).
+* Raise `kcatsFromDLKcat:ecRxns` for an `ecRxns` that is given and selects no reaction (was: with `via` `'okp'` the error `kcatsFromOKP:ecRxns`, with `via` `'docker'` a run for all reactions, and with `via` `'file'` no error).
+* Raise `kcatsFromOKP:ecRxns` for a logical `ecRxns` without a true entry, as for `[]` (was: accepted, and the job covered no reaction).
+* Take `ecRxns` of `kcatsFromDLKcat` as a logical vector, as indices or as names of `model.ec.rxns`, as `kcatsFromECTree` and `kcatsFromOKP` do (was: a logical vector only, and another form stopped with "ecRxns should be provided as logical vector").
 * Raise `kcatsFromDLKcat:noSequence` in `kcatsFromDLKcat` when none of the enzyme and substrate pairs has a protein sequence (was: an input file of rows with an empty sequence, which gave no kcat).
 * Raise `ecFVA:notDerived` in `ecFVA` before the solves when a reaction of `model.rxns` is not in the ecModel (was: the same message without an identifier, after all solves, so the whole analysis was lost).
 * Make the folder of `filePath` in `ecFSEOF` with `outputFile` true before the solves, and raise `ecFSEOF:filePath` when it cannot be made (was: `writetable` stopped with "Unable to open file" after the analysis, and the result was lost).
 * Raise `reviewKcatAssignment:include` in `reviewKcatAssignment` for an `include` name other than `standard-fallback` and `tied-isozymes` (was: the name had no effect).
 * Raise `sensitivityTuning:protToIgnore` in `sensitivityTuning` for a protein that no reaction of the model uses, in the full and in the light ecModel (was: an error about a non-scalar uniform output in the full ecModel, and the protein was ignored in the light one).
 * Use the objective value of the model as the growth rate of a sigma in `sigmaFitter`, as `sigma_fitter` of geckopy does (was: the flux of the objective reaction, so a weight on it was left out, and a model with more than one objective reaction fitted the wrong sigma or stopped with an index error).
+* Rank the enzymes in `relaxProteomicsGreedy` by the effect of their usage bound on growth, the reduced cost of the usage reaction (was: the largest absolute shadow price of the protein, which an enzyme below its bound also has when the protein pool limits growth) (#35).
+* Stop `relaxProteomicsGreedy` with the warning `relaxProteomicsGreedy:notLimiting` and `converged` false when no remaining enzyme bound limits growth (was: the other enzymes were relaxed one by one, until none was left or `maxIterations` raised an error) (#35).
 
 ### Fixes
 
@@ -154,9 +160,15 @@
 * Name the reverse isozymes `r_0001_REV_EXP_1` in the help of `applyCustomKcats` (was: `r_0001_EXP_1_REV`, which `makeEcModel` does not produce).
 * Write `c_source` and `bio_rxn` commented out in `adapterTemplate.toml`, which `createGECKOproject` copies into a new project, and name the yeast-GEM identifiers in their comments (was: `c_source = "r_1714"` and `bio_rxn = "r_4041"`, so a project for any other GEM started with the two reaction identifiers of yeast-GEM).
 
+### Installation
+
+* New: every release has the package `GECKO-<version>-full.zip`, which holds the BRENDA files, so that GECKO runs without a download.
+* New: every release has GECKO as MATLAB Add-On `GECKO Toolbox` (`GECKO-<version>.mltbx`), which holds the same files.
+* Leave the MATLAB path unchanged in `GECKOInstaller.install` for an Add-On, whose path MATLAB sets, and raise `GECKO:addOn` in `GECKOInstaller.uninstall`, which names the steps to uninstall it (was: MATLAB added the Add-On to the path again at the next start).
+
 ### Tutorials
 
-* Use the yeast-GEM of its `develop` branch (commit `9ddc715`, to be released as 9.2.0) in `tutorials/full_ecModel`.
+* Use yeast-GEM 9.1.2 in `tutorials/full_ecModel`.
 * Take the anaerobic conditions of `tutorials/full_ecModel` from `data/conditions/anaerobic.yml`, the condition file of yeast-GEM (was: a list of changes in `code/anaerobicModel_GECKO.m`).
 * Block both directions of the reactions that the anaerobic condition closes (was: only the forward one, so the `_REV` reaction could still carry flux).
 * Name HiGHS as the solver to use without a Gurobi licence.

@@ -69,3 +69,13 @@ jobs:
           files: test-results/results.xml
           # Fail the workflow (and the PR check) when any test fails or errors.
           action_fail: true
+
+  release-scripts:
+    name: Release scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Test the changelog script
+        run: python3 -m unittest discover .github/scripts

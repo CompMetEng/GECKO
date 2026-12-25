@@ -39,9 +39,13 @@ function [kcatList, done] = kcatsFromDLKcat(model, varargin)
 %     true is the same as 'via', 'docker' (default false).
 % wait : logical
 %     with 'via', 'okp': wait until the job is done (default false).
-% ecRxns : logical
-%     for which model.ec.rxns DLKcat is run (default: all). Only used when
-%     a prediction is started ('docker', or 'okp' when a job is submitted).
+% ecRxns : logical, double or cell
+%     for which model.ec.rxns DLKcat is run (default: all), as a logical
+%     vector, as indices or as names of model.ec.rxns. Only used when a
+%     prediction is started ('docker', or 'okp' when a job is submitted).
+%     An index or a name that model.ec.rxns does not hold raises
+%     kcatsFromDLKcat:ecRxns, and so does an ecRxns that selects no
+%     reaction, such as [] or a logical vector without a true entry.
 % save : logical
 %     write the source file (default true).
 % saveAs : char
@@ -76,6 +80,8 @@ p = parseRAVENargs(varargin, { ...
     'save',         true; ...
     'saveAs',       'dlkcat'; ...
     'modelAdapter', []});
+ecRxnsGiven = ismember('ecRxns', cellfun(@char, varargin(1:2:end), 'UniformOutput', false));
+p.ecRxns = ecRxnsToLogical(model, p.ecRxns, ecRxnsGiven, 'kcatsFromDLKcat:ecRxns');
 modelAdapter = p.modelAdapter;
 if isempty(modelAdapter)
     modelAdapter = ModelAdapterManager.getDefault();
@@ -103,7 +109,7 @@ end
 if strcmp(via, 'okp')
     okpArgs = {'method', 'DLKcat', 'wait', p.wait, 'save', p.save, 'saveAs', p.saveAs, ...
         'modelAdapter', modelAdapter};
-    if ismember('ecRxns', cellfun(@char, varargin(1:2:end), 'UniformOutput', false))
+    if ~isempty(p.ecRxns)
         okpArgs = [okpArgs, {'ecRxns', p.ecRxns}];
     end
     [kcatList, done] = kcatsFromOKP(model, okpArgs{:});
