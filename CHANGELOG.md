@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 4.0.0 (2026-12-25)
+
+First stable release of GECKO 4. It requires RAVEN 3.0.0. The entries list the changes since 4.0.0b3; [GECKO 3 → GECKO 4](https://gecko-docs.readthedocs.io/en/latest/gecko3-to-gecko4.html) describes the changes since GECKO 3.
 
 ### Breaking changes
 
