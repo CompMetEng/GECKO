@@ -11,7 +11,9 @@ function report = upgradeGECKOproject(projectPath, varargin)
 %    (convertCustomKcats).
 % 3. stored predictions: data/DLKcat.tsv and stored OpenKineticsPredictor
 %    results become kcat source files (kcatsFromDLKcat, kcatsFromOKP with
-%    'useStored'), without running anything.
+%    'useStored'), without running anything. The job, input and result files
+%    of an OpenKineticsPredictor job whose source file exists are moved to
+%    legacy.
 % Steps 2 and 3 need the full ecModel the custom kcats and predictions are
 % for ('ecModel'); without it they are listed and skipped.
 % 4. saved ecModels: models/*.yml ecModels made with GECKO 3 get their
@@ -69,14 +71,18 @@ rows = cell(0, 3);
     function add(step, status, note)
         rows(end+1, :) = {step, status, note};
     end
-    function keepOriginal(file)
-        % Move a file to legacy/<date>/, at its place in the folder tree.
+    function target = keepOriginal(file, copy)
+        % Move (or copy) a file to legacy/<date>/, at its place in the folder tree.
         rel = file(numel(projectPath)+2:end);
         target = fullfile(legacy, rel);
         if ~isfolder(fileparts(target))
             mkdir(fileparts(target));
         end
-        movefile(file, target);
+        if nargin > 1 && copy
+            copyfile(file, target);
+        else
+            movefile(file, target);
+        end
     end
 status = 'to do';
 if apply
@@ -123,17 +129,11 @@ stored = {};
 if isfile(fullfile(projectPath, 'data', 'DLKcat.tsv')) && ~isfile(fullfile(projectPath, 'data', 'kcats', 'dlkcat.tsv'))
     stored{end+1} = 'dlkcat';
 end
-okpFiles = dir(fullfile(projectPath, 'data', 'OKP_output*.csv'));
-for k = 1:numel(okpFiles)
-    if contains(okpFiles(k).name, '__')
-        continue  % the result of a tagged query (kcatsFromOKP jobTag)
-    end
-    method = okpMethod(projectPath, okpFiles(k).name);
-    if ~isempty(method)
-        name = ['okp_' lower(regexprep(regexprep(method, '[^A-Za-z0-9]+', '_'), '^_+|_+$', ''))];
-        if ~isfile(fullfile(projectPath, 'data', 'kcats', [name '.tsv']))
-            stored{end+1} = method; %#ok<AGROW>
-        end
+results = okpResults(projectPath);
+for k = 1:numel(results)
+    % the result of a tagged query (kcatsFromOKP jobTag) is left out
+    if isempty(results(k).tag) && ~isfile(results(k).sourceFile)
+        stored{end+1} = results(k).method; %#ok<AGROW>
     end
 end
 stored = unique(stored, 'stable');
@@ -145,6 +145,11 @@ if ~isempty(stored)
         if apply
             adapter = projectAdapter(projectPath);
             for k = 1:numel(stored)
+                % kcatsFromOKP deletes the files of a job once it has written the source file.
+                own = results(strcmp({results.method}, stored{k}) & cellfun(@isempty, {results.tag}));
+                files = [{own.files}, {{}}];
+                files = unique([files{:}], 'stable');
+                copies = cellfun(@(f) keepOriginal(f, true), files, 'UniformOutput', false);
                 try
                     if strcmp(stored{k}, 'dlkcat')
                         kcatsFromDLKcat(p.ecModel, 'modelAdapter', adapter);
@@ -154,12 +159,24 @@ if ~isempty(stored)
                     add('predictions', status, ['stored predictions -> data/kcats: ' stored{k}]);
                 catch err
                     add('predictions', 'failed', sprintf('%s: %s', stored{k}, err.message));
+                    cellfun(@delete, copies);
                 end
             end
         else
             add('predictions', status, note);
         end
     end
+end
+results = okpResults(projectPath);
+converted = [{results(cellfun(@isfile, {results.sourceFile})).files}, {{}}];
+converted = unique([converted{:}], 'stable');
+if ~isempty(converted)
+    if apply
+        cellfun(@(f) keepOriginal(f), converted, 'UniformOutput', false);
+    end
+    [~, names, extensions] = cellfun(@fileparts, converted, 'UniformOutput', false);
+    add('OKP files', status, ['job, input and result files whose kcats are in data/kcats -> legacy: ' ...
+        strjoin(strcat(names, extensions), ', ')]);
 end
 
 % 4. Saved ecModels: protein reactions turned forward
@@ -288,21 +305,37 @@ for k = 1:numel(candidates)
 end
 end
 
-function method = okpMethod(projectPath, outName)
-% The OKP method of a stored result: from its own job file
-% (OKP_job_<tag>.txt), or from OKP_job.txt for the shared OKP_output.csv.
-method = '';
-if strcmp(outName, 'OKP_output.csv')
-    jobFile = fullfile(projectPath, 'data', 'OKP_job.txt');
-else
-    jobFile = fullfile(projectPath, 'data', ['OKP_job_' regexprep(outName, '^OKP_output_|\.csv$', '') '.txt']);
-end
-if ~isfile(jobFile)
-    return
-end
-tok = regexp(fileread(jobFile), '(?m)^method:\s*(\S+)', 'tokens', 'once');
-if ~isempty(tok)
-    method = tok{1};
+function results = okpResults(projectPath)
+% The stored OKP results of a project (data/OKP_output*.csv) that have a job
+% file: the method, the tag of the query ('' for none), the kcat source file
+% of the result, and the files of the job (result, job and input). The job
+% file is OKP_job_<name>.txt, or OKP_job.txt for the shared OKP_output.csv.
+dataDir = fullfile(projectPath, 'data');
+results = struct('method', {}, 'tag', {}, 'sourceFile', {}, 'files', {});
+found = dir(fullfile(dataDir, 'OKP_output*.csv'));
+for k = 1:numel(found)
+    name = regexprep(found(k).name, '^OKP_output|\.csv$', '');
+    jobFile = fullfile(dataDir, ['OKP_job' name '.txt']);
+    if ~isfile(jobFile)
+        continue
+    end
+    method = regexp(fileread(jobFile), '(?m)^method:\s*(\S+)', 'tokens', 'once');
+    if isempty(method)
+        continue
+    end
+    tag = regexp(name, '(?<=__).*$', 'match', 'once');
+    source = ['okp_' lower(regexprep(regexprep(method{1}, '[^A-Za-z0-9]+', '_'), '^_+|_+$', ''))];
+    input = fullfile(dataDir, 'OKP.csv');
+    if ~isempty(tag)
+        source = [source '__' tag]; %#ok<AGROW>
+        input = fullfile(dataDir, ['OKP_query_' tag '.csv']);
+    end
+    files = {fullfile(dataDir, found(k).name), jobFile};
+    if isfile(input)
+        files{end+1} = input; %#ok<AGROW>
+    end
+    results(end+1) = struct('method', method{1}, 'tag', tag, ...
+        'sourceFile', fullfile(dataDir, 'kcats', [source '.tsv']), 'files', {files}); %#ok<AGROW>
 end
 end
 

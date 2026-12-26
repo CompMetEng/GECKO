@@ -208,6 +208,40 @@ function testCreateGECKOprojectIsCurrentLayout_tc0997(testCase)
     clear restore
 end
 
+function testUpgradeKeepsOneCopyOfOkpKcats_tc1080(testCase)
+    % The stored result of an OKP job becomes a source file, and the files of
+    % the job go to legacy. So do the files of a tagged query that has its
+    % source file. A job that is not fetched stays.
+    [model, ~, project] = buildProject();
+    delete(fullfile(project, 'data', 'customKcats.tsv'))
+    copyfile(fullfile(findGECKOroot, 'test', 'unit_tests', 'ecTestGEM', 'TestGEMAdapter.m'), project);
+    model.metSmiles = repmat({''}, numel(model.mets), 1);
+    model.metSmiles(strcmp(model.mets, 'm1c')) = {'C(C1C)O'};
+    data = fullfile(project, 'data');
+    mkdir(fullfile(data, 'kcats'));
+    writeLines(fullfile(data, 'OKP_output_catapro.csv'), { ...
+        'kcat (1/s),Source kcat,Extra Info kcat,Protein Sequence,Substrate', ...
+        '12.5,Prediction from CataPro,,MRAL,C(C1C)O'});
+    writeLines(fullfile(data, 'OKP_job_catapro.txt'), {'jobId: a', 'method: CataPro', 'resultOf: a'});
+    writeLines(fullfile(data, 'OKP.csv'), {'input'});
+    writeLines(fullfile(data, 'OKP_output_catapro__query.csv'), {'x'});
+    writeLines(fullfile(data, 'OKP_job_catapro__query.txt'), {'jobId: b', 'method: CataPro'});
+    writeLines(fullfile(data, 'kcats', 'okp_catapro__query.tsv'), {'x'});
+    writeLines(fullfile(data, 'OKP_job_unikp.txt'), {'jobId: c', 'method: UniKP'});
+
+    dry = upgradeGECKOproject(project);
+    verifyEqual(testCase, dry.status(strcmp(dry.step, 'OKP files')), {'to do'})
+    verifyEqual(testCase, numel(dir(fullfile(data, 'OKP*'))), 6)
+    done = upgradeGECKOproject(project, 'dryRun', false, 'ecModel', model);
+    okp = ismember(done.step, {'predictions', 'OKP files'});
+    verifyEqual(testCase, unique(done.status(okp)), {'done'})
+    verifyTrue(testCase, isfile(fullfile(data, 'kcats', 'okp_catapro.tsv')))
+    left = dir(fullfile(data, 'OKP*'));
+    verifyEqual(testCase, {left.name}, {'OKP_job_unikp.txt'})
+    verifyEqual(testCase, numel(dir(fullfile(project, 'legacy', '**', 'OKP*'))), 5)
+    verifyEqual(testCase, height(upgradeGECKOproject(project)), 0)
+end
+
 function old = gecko3(model)
     % The model as GECKO 3 defined it: usage and pool exchange reversed.
     r = startsWith(model.rxns, 'usage_prot_') | strcmp(model.rxns, 'prot_pool_exchange');
