@@ -28,14 +28,17 @@ function findings = reviewKcatAssignment(rxnIds,kcats,sources,ecCodes,varargin)
 %     ec.rxns, ec.kcat, ec.source, ec.eccodes (or the equivalent
 %     subset), all the same length. The origins 'custom' and 'standard'
 %     of the source (see parseKcatSource) are recognised without regard to
-%     letter case.
+%     letter case. A reaction with a kcat of 0 or NaN has no assignment
+%     and is left out of the report.
 %
 % Name-Value Arguments
 % --------------------
 % ecStats : containers.Map
 %     EC code -> struct(nKcat,kcatMax,kcatMedian,values,nSa), as returned
 %     by ecStatsFromBrenda. Checks needing it are skipped when it is
-%     absent, so this still runs without a database.
+%     absent, so this still runs without a database. When it is given, a
+%     complete EC number that it does not hold is reported as
+%     no-ec-evidence; a partial EC number (e.g. 9.9.9.-) is not.
 % enzymes : cell
 %     protein ids per kcat (cell of cell arrays), used to count how many
 %     other reactions share an enzyme.
@@ -57,7 +60,8 @@ function findings = reviewKcatAssignment(rxnIds,kcats,sources,ecCodes,varargin)
 % include : cell
 %     names from {'standard-fallback','tied-isozymes'} to report as well
 %     (default: neither -- both are deliberate choices, not mistakes, so
-%     stay quiet unless asked for).
+%     stay quiet unless asked for). Another name raises
+%     reviewKcatAssignment:include.
 % coverage : double
 %     truncate the report to the rows carrying this share of the
 %     *flagged* leverage (default: no truncation).
@@ -95,7 +99,12 @@ slow      = p.slow;
 fast      = p.fast;
 ecMaxGap  = p.ecMaxGap;
 repeatMin = p.repeatMin;
-include   = p.include;
+include   = cellstr(p.include);
+unknown   = setdiff(include, {'standard-fallback','tied-isozymes'});
+if ~isempty(unknown)
+    error('reviewKcatAssignment:include', ...
+        'include takes ''standard-fallback'' and ''tied-isozymes'', not ''%s''.', strjoin(unknown, ''', '''))
+end
 coverage  = p.coverage;
 top       = p.top;
 
@@ -127,7 +136,7 @@ end
 % A value reused across many distinct reactions is a fallback wearing a
 % measurement's label, whatever its source says.
 reuseMap = containers.Map('KeyType','char','ValueType','any');
-for i = 1:n
+for i = find(kcats > 0)'
     key = reuseKey(kcats(i));
     base = baseReactionLocal(rxnIds{i});
     if isKey(reuseMap,key)
@@ -158,10 +167,16 @@ nIsoOut=[]; otherOut=[]; checksOut=[]; detailOut=[];
 for r = 1:numel(reps)
     idx = memberLists{r};
     i = idx(1);
+    if ~(kcats(i) > 0)
+        continue
+    end
     ec = firstEc(ecCodes{i});
     st = [];
     if isKey(ecStats,ec)
         st = ecStats(ec);
+    elseif ecStats.Count > 0 && ~isempty(regexp(ec,'^\d+\.\d+\.\d+\.[^.\-]+$','once'))
+        %An EC number without any row in the database
+        st = struct('nKcat',0,'kcatMax',NaN,'kcatMedian',NaN,'values',[],'nSa',0);
     end
     checks = {}; detail = {};
 
@@ -261,11 +276,7 @@ end
 end
 
 function key = reuseKey(kcat)
-if kcat > 0
-    key = sprintf('%.9f', round(log(kcat),9));
-else
-    key = 'NONE';
-end
+key = sprintf('%.9f', round(log(kcat),9));
 end
 
 function ec = firstEc(ecCode)
@@ -274,10 +285,10 @@ ec = strtrim(parts{1});
 end
 
 function base = baseReactionLocal(rxnId)
-% Same one-line split as isozymeTieMap's local baseReaction. Kept as a
-% local duplicate rather than exported from isozymeTieMap.m, since
-% MATLAB only exposes a file's first function to other files and this is
-% its only caller here.
+% The reaction an ec.rxns entry belongs to: the isozyme suffix _EXP_<n> of a
+% full model and the ###_ prefix of a light model removed. Local to this
+% file, since MATLAB only exposes the first function of a file to other
+% files.
 parts = strsplit(rxnId, '_EXP_');
-base = parts{1};
+base = regexprep(parts{1}, '^\d{3}_', '');
 end

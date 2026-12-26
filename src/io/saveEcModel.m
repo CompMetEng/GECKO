@@ -15,6 +15,10 @@ function saveEcModel(ecModel,varargin)
 % metaData description into ecModel.annotation.note, so a note counts as the
 % description of the model, as does ecModel.annotation.description.
 %
+% An ecModel with repeated UniProt accessions in model.ec.enzymes is passed
+% through mergeSharedEnzymes before it is written; the model of the caller is
+% not changed.
+%
 % The ecModel is saved to the ecModel-specific models/ subfolder. For
 % saving to other locations, writeYAMLmodel or exportModel are more
 % suitable.
@@ -67,9 +71,11 @@ switch filename(end-3:end)
     case {'.xml','sbml'}
         exportModel(ecModel, filename);
         %Convert notation "e-005" to "e-05 " in stoich. coeffs. to avoid
-        %inconsistencies between Windows and MAC:
-        copyfile(filename,'backup.xml')
-        fin  = fopen('backup.xml', 'r');
+        %inconsistencies between Windows and MAC. Only exponents of numbers
+        %are changed:
+        backup = [tempname '.xml'];
+        copyfile(filename,backup)
+        fin  = fopen(backup, 'r');
         fout = fopen(filename, 'w');
         still_reading = true;
         while still_reading
@@ -77,17 +83,16 @@ switch filename(end-3:end)
             if ~ischar(inline)
                 still_reading = false;
             else
-                if ~isempty(regexp(inline,'-00[0-9]','once'))
-                    inline = strrep(inline,'-00','-0');
-                elseif ~isempty(regexp(inline,'-01[0-9]','once'))
-                    inline = strrep(inline,'-01','-1');
-                end
+                inline = regexprep(inline,'(\d[eE])-00(\d)','$1-0$2');
+                inline = regexprep(inline,'(\d[eE])-01(\d)','$1-1$2');
                 fwrite(fout, inline);
             end
         end
-        fclose('all');
-        delete('backup.xml');
+        fclose(fin);
+        fclose(fout);
+        delete(backup);
     otherwise % Assume YAML
+        ecModel = mergeSharedEnzymes(ecModel);
         % The ecModel format the file follows (as project_format in
         % model_adapter.toml) and the release that wrote it.
         ecModel.annotation.gecko_format = '4';

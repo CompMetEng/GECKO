@@ -47,7 +47,7 @@ function fseof = ecFSEOF(model,prodTargetRxn,csRxn,varargin)
 %
 % - alpha : target production used for enforced objective limits (from minimum to maximum production).
 % - v_matrix : fluxes for each target reaction predicted and each alpha.
-% - rxnTargets : a list with all reactions whose absolute flux is correlated with the enforced production, with an absolute correlation of at least corrThreshold. Contains ID, name, slope, gene rule, and equation. The slope is the absolute slope of the regression of the absolute flux on the enforced production flux. The list is ordered by the product of slope and correlation, highest first.
+% - rxnTargets : a list with all reactions whose absolute flux is correlated with the enforced production, with an absolute correlation of at least corrThreshold. Contains ID, name, slope, gene rule, equation, and action (OE, KD or KO). The slope is the absolute slope of the regression of the absolute flux on the enforced production flux. The list is ordered by the product of slope and correlation, highest first.
 % - transportTargets : the same for transport reactions.
 % - geneTargets : a list with all genes of the targets. Contains gene, shortName, slope, action, and essentiality.
 %
@@ -56,6 +56,14 @@ function fseof = ecFSEOF(model,prodTargetRxn,csRxn,varargin)
 % included when it has a gene rule, as its flux follows the enforced
 % production by definition. The reactions that draw enzyme usage
 % (usage_prot_*) take part in the classification and are not reported.
+% Gene essentiality is tested by knocking out the gene: the reactions whose
+% gene rule is false without the gene (also the usage reactions, usage_prot_*,
+% of an enzyme with that one gene) are blocked, and the gene is essential when
+% the growth is then below 1e-8 or the model is infeasible. An enzyme with
+% several genes (an entry such as 'G1;G2' in model.ec.genes, one UniProt
+% accession) keeps its usage reaction, which has the rule 'G1 or G2', when
+% one gene is knocked out. A light ecModel has no usage reactions: the
+% reactions with the rule that is false are blocked there too.
 % A reaction is over expressed (OE) when its flux increases with production,
 % knocked out (KO) when it decreases and is at most 1e-8 at the last step,
 % and knocked down (KD) when it decreases otherwise.
@@ -93,6 +101,14 @@ params = modelAdapter.getParameters();
 
 if isempty(filePath)
     filePath = fullfile(params.path,'output');
+end
+if outputFile && ~isfolder(filePath)
+    % The output folder is made before the solves, so that a folder that
+    % cannot be made stops the function here and not after the analysis
+    [made, msg] = mkdir(filePath);
+    if ~made
+        error('ecFSEOF:filePath', 'Could not make the output folder %s: %s', filePath, msg)
+    end
 end
 
 % Get relevant rxn indexes
@@ -235,13 +251,14 @@ PB = progressReport(numel(genes), 'Checking for gene essentiality');
 for i = 1:numel(genes)
     PB.count;
 
-    % Block protein usage to KO al the reactions associated to it.
-    usage_rxn_idx = strcmpi(model.ec.genes, genes{i});
-    usage_rxn = strcat('usage_prot_', model.ec.enzymes(usage_rxn_idx));
-    tempModel = setParam(model, 'eq', usage_rxn, 0);
+    % Knock out the gene: the reactions whose rule is false without it are blocked
+    tempModel = removeGenes(model, genes(i), false, false, false);
     solKO     = solveLP(tempModel);
+    % The knock-out sets both bounds of a blocked reaction to 0. A reaction with a
+    % required flux, such as the production target, cannot be blocked
+    blocksRequired = any(model.lb > 0 & tempModel.ub == 0);
     % Check if no feasible solution was found
-    if solKO.stat == -1 || solKO.x(bioRxnIdx) < 1e-8
+    if blocksRequired || solKO.stat == -1 || solKO.x(bioRxnIdx) < 1e-8
         essentiality(i) = {'essential'};
     end
 
@@ -301,6 +318,7 @@ if isempty(rxnIdx)
 else
     fseof.rxnTargets(:,5) = constructEquations(model,rxnIdx);
 end
+fseof.rxnTargets(:,6) = target_type(:);
 
 % Identify transport reactions; defined as reactions involving (at least) 
 % one metabolite name in more than one compartment. 
@@ -321,7 +339,12 @@ fseof.rxnTargets(transportRxns,:) = [];
 % Report gene targets
 geneIdx              = cellfun(@(x) find(strcmpi(model.genes,x)),genes);
 fseof.geneTargets(:,1) = genes;
-fseof.geneTargets(:,2) = model.geneShortNames(geneIdx);
+% A model without any short name can lack the field
+if isfield(model,'geneShortNames')
+    fseof.geneTargets(:,2) = model.geneShortNames(geneIdx);
+else
+    fseof.geneTargets(:,2) = {''};
+end
 fseof.geneTargets(:,3) = num2cell(slope_genes);
 fseof.geneTargets(:,4) = target_type_genes;
 fseof.geneTargets(:,5) = essentiality;
@@ -338,7 +361,7 @@ if outputFile
 
     % Write file with rxn targets
     writetable(cell2table(fseof.rxnTargets, ...
-        'VariableNames', {'rxn_IDs' 'rxnNames' 'slope' 'grRules' 'rxn_formula'}), ...
+        'VariableNames', {'rxn_IDs' 'rxnNames' 'slope' 'grRules' 'rxn_formula' 'action'}), ...
         fullfile(filePath, 'ecFSEOF_rxns.tsv'), ...
         'FileType', 'text', ...
         'Delimiter', '\t', ...
@@ -346,7 +369,7 @@ if outputFile
 
     % Write file with transport targets
     writetable(cell2table(fseof.transportTargets, ...
-        'VariableNames', {'rxn_IDs' 'rxnNames' 'slope' 'grRules' 'rxn_formula'}), ...
+        'VariableNames', {'rxn_IDs' 'rxnNames' 'slope' 'grRules' 'rxn_formula' 'action'}), ...
         fullfile(filePath, 'ecFSEOF_transporter.tsv'), ...
         'FileType', 'text', ...
         'Delimiter', '\t', ...

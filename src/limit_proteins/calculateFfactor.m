@@ -14,7 +14,10 @@ function f = calculateFfactor(model, varargin)
 % protData : struct
 %     structure with proteome data, from loadProtData (by default it instead
 %     attempts to load data/paxDB.tsv). With several samples, the abundance
-%     of a protein is averaged over the samples in which it is measured.
+%     of a protein is averaged over the samples in which it is measured. A
+%     row of paxDB.tsv with fewer than three columns, or with a level that is
+%     not a number and not empty, NA, na or NaN, raises
+%     calculateFfactor:invalidRow.
 % enzymes : cell
 %     list of enzymes (default model.ec.enzymes). An empty cell array {}
 %     means no enzymes (f is 0); [] means the default.
@@ -76,19 +79,9 @@ if ischar(protData) && endsWith(protData,'paxDB.tsv')
     uniprotDB = loadDatabases('uniprot', modelAdapter);
     uniprotDB = uniprotDB.uniprot;
 
-    fID         = fopen(fullfile(protData),'r');
-    fileContent = textscan(fID,'%s','delimiter','\n');
-    headerLines = find(startsWith(fileContent{1},'#'),1,'last');
-    fclose(fID);
-
-    %Read data file, excluding headerlines
-    fID         = fopen(fullfile(protData),'r');
-    fileContent = textscan(fID,'%s %s %f','delimiter','\t','HeaderLines',headerLines);
-    genes       = fileContent{2};
+    [genes, level] = readPaxDB(protData);
     %Remove internal geneIDs modifiers
     genes       = regexprep(genes,'^\d+\.','');
-    level       = fileContent{3};
-    fclose(fID);
     [a,b]       = ismember(genes,uniprotDB.genes);
     uniprot     = uniprotDB.ID(b(a));
     level(~a)   = [];
@@ -109,4 +102,28 @@ enzymesInModel = ismember(protData.uniprotIDs,enzymes);
 totalEnz = sum(avgAbundances(enzymesInModel),'omitnan');
 
 f = totalEnz/totalProt;
+end
+
+function [genes, level] = readPaxDB(file)
+% Second and third column of a paxDB file, without its header lines (#)
+text = regexprep(fileread(file), ['^' char(65279)], ''); % byte order mark
+lines = regexp(text, '\r\n|\n|\r', 'split')';
+lineNr = find(~cellfun(@(x) isempty(strtrim(x)), lines) & ~startsWith(lines, {'#', '"#'}));
+genes = cell(numel(lineNr), 1);
+level = nan(numel(lineNr), 1);
+for i = 1:numel(lineNr)
+    cells = strtrim(strsplit(lines{lineNr(i)}, '\t', 'CollapseDelimiters', false));
+    valid = numel(cells) >= 3;
+    if valid
+        genes{i} = cells{2};
+        level(i) = str2double(cells{3});
+        valid = ~contains(cells{3}, ',') && isreal(level(i)) && ...
+            (~isnan(level(i)) || any(strcmpi(cells{3}, {'', 'NA', 'NaN'})));
+    end
+    if ~valid
+        error('calculateFfactor:invalidRow', ['Line %d of %s, ''%s'', does not have three ' ...
+            'columns with a number in the third. A decimal comma is not accepted.'], ...
+            lineNr(i), file, lines{lineNr(i)})
+    end
+end
 end

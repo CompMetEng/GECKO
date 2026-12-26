@@ -12,7 +12,8 @@ function [log10kcat, n, depth, ecUsed] = ecTreeEstimate(eccodes, measurements, k
 % ----------
 % eccodes : cell
 %     per query one or more EC numbers separated by ';'. The one with most
-%     measurements of its full EC is used (the first on a tie).
+%     measurements of its full EC is used; when none has any, the one whose
+%     deepest class with measurements is deepest (the first on a tie).
 % measurements : struct
 %     BRENDA measurement table with fields ec and log10kcat (see
 %     loadBrendaMeasurements).
@@ -59,7 +60,9 @@ for d = [2 3 4]
     if d == 4
         key = ec;
     else
-        key = cellfun(@(e) parentEC(e, d), ec, 'UniformOutput', false);
+        [uniqueEc, ~, j] = unique(ec);
+        cut = cellfun(@(e) parentEC(e, d), uniqueEc, 'UniformOutput', false);
+        key = cut(j);
     end
     [keys, ~, g] = unique(key);
     lv{d} = struct('keys', {keys}, 'median', accumarray(g, v, [], @median), ...
@@ -78,12 +81,20 @@ for q = 1:nq
         continue
     end
     best = ecs{1};
-    bestN = -1;
+    bestN = 0;
+    bestDepth = 0;
     for e = 1:numel(ecs)
         c = countOf(lv{4}, ecs{e});
-        if c > bestN
+        d = 4 * (c > 0);
+        if c == 0 && countOf(lv{3}, parentEC(ecs{e}, 3)) > 0
+            d = 3;
+        elseif c == 0 && countOf(lv{2}, parentEC(ecs{e}, 2)) > 0
+            d = 2;
+        end
+        if d > bestDepth || c > bestN
             best = ecs{e};
             bestN = c;
+            bestDepth = d;
         end
     end
     value = globalMedian;

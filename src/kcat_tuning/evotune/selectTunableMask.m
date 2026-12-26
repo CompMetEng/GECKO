@@ -7,6 +7,9 @@ function mask = selectTunableMask(ecModel,screen,varargin)
 % model, rather than an absolute leverage value or a fixed count
 % calibrated on a different model's scale.
 %
+% When the total leverage of the screen is zero, no kcat has an effect on the
+% score: the mask is empty and a warning is given.
+%
 % Pure and cheap -- no simulation, only screen is read.
 %
 % Parameters
@@ -36,6 +39,11 @@ targetImpactShare = p.targetImpactShare;
 
 mask = false(numel(ecModel.ec.rxns),1);
 if isempty(screen) || height(screen) == 0
+    return
+end
+if ~any(screen.cumLeverageShare > 0)
+    warning('selectTunableMask:noEffect', ...
+        'No kcat has an effect on the score (the total leverage of the screen is zero); the mask is empty.')
     return
 end
 prevCum = [0; screen.cumLeverageShare(1:end-1)];

@@ -84,6 +84,7 @@ function [ecModel,result] = cmaesKcatTuning(ecModel,varargin)
 % See also
 % --------
 % screenKcatLeverage, selectTunableMask, tunePriorPenaltyWeight
+warnOnGlpk('cmaesKcatTuning');
 p = parseRAVENargs(varargin, { ...
     'modelAdapter', []; ...
     'experimentData', []; ...
@@ -125,6 +126,10 @@ if isempty(tunableMask)
             'experimentData',experimentData, 'nProc',nProc);
     end
     tunableMask = selectTunableMask(ecModel, screen, 'targetImpactShare',targetImpactShare);
+    if ~any(tunableMask)
+        error('cmaesKcatTuning:noEffect', ['No kcat is tunable: the screen found no kcat with an effect on the score. ' ...
+            'Check the experiment data and the objective.'])
+    end
 end
 
 [tunableIdx,ecRxnIdsTunable,kcat0,groups,sigma0log,tieMap] = ...

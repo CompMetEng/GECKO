@@ -15,8 +15,13 @@ function [model, flexEnz] = flexibilizeEnzConcs(model, varargin)
 % e.g. batch cultivation).
 %
 % If relaxing the protein pool exchange does not increase the growth rate,
-% then this is not due to enzyme constraints, but rather an issue with the
-% metabolic network itself, or the set nutrient exchange is not sufficient.
+% the usage upper bounds of all measured enzymes are raised to 1000 together
+% with the protein pool exchange, and then those of all enzymes, to find out
+% whether several bounds limit growth together. The message states which of
+% these tests increases the growth rate; the model is not changed by them.
+% If none does, then this is not due to enzyme constraints, but rather an
+% issue with the metabolic network itself, or the set nutrient exchange is
+% not sufficient.
 %
 % Parameters
 % ----------
@@ -57,7 +62,10 @@ function [model, flexEnz] = flexibilizeEnzConcs(model, varargin)
 %     ecModel where the constraint of measured enzyme concentrations have
 %     been flexibilized (=relaxed) in the S-matrix, to allow the model to
 %     reach the growth rate defined in expGrowth, while the values in
-%     ecModel.ec.concs have remained untouched.
+%     ecModel.ec.concs have remained untouched. The final pass minimises the
+%     protein pool exchange with the growth rate within 0.25 % of expGrowth,
+%     so the growth rate that the returned bounds allow can be up to 0.25 %
+%     below expGrowth.
 % flexEnz : struct
 %     array with information about flexibilized proteins, with the fields:
 %
@@ -77,7 +85,9 @@ function [model, flexEnz] = flexibilizeEnzConcs(model, varargin)
 % is 0 (no limit per enzyme); at that limit flexibilizing stops with a
 % warning. When the input model has no optimal solution,
 % flexibilizeEnzConcs warns with the identifier
-% flexibilizeEnzConcs:infeasible and returns an empty flexEnz.
+% flexibilizeEnzConcs:infeasible and returns an empty flexEnz. A light
+% ecModel, which has no usage reactions, raises
+% flexibilizeEnzConcs:geckoLight.
 %
 % The usage upper bound of an enzyme is raised by a factor of its
 % concentration, so an enzyme with a concentration of 0 in model.ec.concs
@@ -138,6 +148,10 @@ if isempty(expGrowth)
     end
     expGrowth = params.gR_exp;
 end
+if isfield(model.ec, 'geckoLight') && model.ec.geckoLight
+    error('flexibilizeEnzConcs:geckoLight', ...
+        'flexibilizeEnzConcs requires a full ecModel: a light ecModel has no usage_prot_<id> reactions.')
+end
 
 % If a zero value is defined, not iteration limit will be set
 if iterPerEnzyme == 0
@@ -166,7 +180,8 @@ protConcs = find(~isnan(model.ec.concs));
 if sol.stat ~= 1 && ~isempty(protConcs)
     warning('flexibilizeEnzConcs:infeasible', ['The input model has no optimal solution, so ' ...
         'there is no growth to flexibilize towards and no enzyme is flexibilized. Check the ' ...
-        'enzyme concentration and exchange constraints.'])
+        'enzyme concentration and exchange constraints, or use relaxEnzConcs, which also ' ...
+        'relaxes the enzymes of a model without a solution.'])
     flexEnz.uniprotIDs = cell(0, 1);
     flexEnz.oldConcs   = zeros(0, 1);
     flexEnz.flexConcs  = zeros(0, 1);
@@ -277,9 +292,7 @@ if any(protConcs)
                          num2str(newProtPool),num2str(predGrowth));
                 changedProtPool = true;
             else
-                fprintf(['Protein pool exchange was also not limiting. Inability to reach growth ',...
-                        'rate is not related to\nenzyme constraints. Maximum growth rate ',...
-                        'is %s.\n'], num2str(predGrowth))
+                fprintf('%s', explainNoLimit(model, bioRxnIdx, expGrowth, predGrowth))
             end
             % To return an usable model with these conditions, set the
             % highest growth rate reached as the experimental value
@@ -422,9 +435,7 @@ while predGrowth < expGrowth
                      num2str(newProtPool),num2str(predGrowth));
             changedProtPool = true;
         else
-            fprintf(['Protein pool exchange was also not limiting. Inability to reach growth ',...
-                    'rate is not related to\nenzyme constraints. Maximum growth rate ',...
-                    'is %s.\n'], num2str(predGrowth))
+            fprintf('%s', explainNoLimit(model, bioRxnIdx, expGrowth, predGrowth))
         end
         expGrowth = predGrowth;
         break
@@ -534,6 +545,56 @@ flexEnz.uniprotIDs = flexEnz.uniprotIDs(b);
 flexEnz.oldConcs   = flexEnz.oldConcs(b);
 flexEnz.flexConcs  = flexEnz.flexConcs(b);
 flexEnz.frequence  = flexEnz.frequence(b);
+end
+
+function msg = explainNoLimit(model, bioRxnIdx, expGrowth, predGrowth)
+% Text for the case that raising one enzyme usage upper bound at a time, and
+% the protein pool exchange, give no gain in growth. Raising the usage upper
+% bounds of all measured enzymes and the pool together is tested first, then
+% those of all enzymes and the pool together.
+minGain = 1e-6 * max(1, predGrowth);
+usageIdx = find(startsWith(model.rxns, 'usage_prot_'));
+isMeasured = ismember(model.rxns(usageIdx), ...
+    strcat('usage_prot_', model.ec.enzymes(~isnan(model.ec.concs))));
+poolIdx = getIndexes(model, 'prot_pool_exchange', 'rxns');
+tempModel = setParam(model, 'ub', bioRxnIdx, expGrowth);
+tempModel.ub(poolIdx) = max(tempModel.ub(poolIdx), 1000);
+tempModel.ub(usageIdx(isMeasured)) = max(tempModel.ub(usageIdx(isMeasured)), 1000);
+sol = solveLP(tempModel);
+if sol.stat == 1 && sol.f - predGrowth > minGain
+    msg = sprintf(['Protein pool exchange was also not limiting. Several enzymes limit growth ', ...
+        'together: raising the usage upper bounds of all %d enzymes with a concentration, and ', ...
+        'the protein pool exchange, to 1000 at once gives a growth rate of %s, while raising ', ...
+        'one at a time gives a gain of at most 0.001. relaxEnzConcs relaxes enzymes together. The growth rate ', ...
+        'is %s.\n'], sum(isMeasured), num2str(sol.f), num2str(predGrowth));
+    return
+end
+tempModel.ub(usageIdx) = max(tempModel.ub(usageIdx), 1000);
+sol = solveLP(tempModel);
+if sol.stat == 1 && sol.f - predGrowth > minGain
+    others = model.rxns(usageIdx(~isMeasured & model.ub(usageIdx) < 1000));
+    others = strrep(others, 'usage_prot_', '');
+    listed = strjoin(others(1:min(10, end))', ', ');
+    if numel(others) > 10
+        listed = sprintf('%s and %d more', listed, numel(others) - 10);
+    end
+    msg = sprintf(['Protein pool exchange was also not limiting. Raising the usage upper bounds ', ...
+        'of the enzymes with a concentration and of the protein pool exchange to 1000 gives no ', ...
+        'gain, but raising the usage upper bounds of all enzymes to 1000 gives a growth rate of ', ...
+        '%s. The enzymes without a concentration and with an upper bound below 1000 are: %s. ', ...
+        'The growth rate is %s.\n'], num2str(sol.f), listed, num2str(predGrowth));
+    return
+end
+if sol.stat ~= 1
+    msg = sprintf(['Protein pool exchange was also not limiting. The test with the usage upper ', ...
+        'bounds of all enzymes and of the protein pool exchange at 1000 has no optimal solution, ', ...
+        'so it does not show whether enzymes limit growth. The growth rate is %s.\n'], num2str(predGrowth));
+    return
+end
+msg = sprintf(['Protein pool exchange was also not limiting. Raising the usage upper bounds of ', ...
+    'all enzymes and of the protein pool exchange to 1000 at once gives no gain either, so the ', ...
+    'inability to reach the growth rate is not related to\nenzyme constraints. Maximum growth ', ...
+    'rate is %s.\n'], num2str(predGrowth));
 end
 
 function scores = getUnitScores(model, usageIdx, units, foldChange, limit)

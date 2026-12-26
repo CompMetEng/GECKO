@@ -241,7 +241,7 @@ function testsaveECModel_tc0009(testCase)
     % reloaded model matches the original, then verifies loadConventionalGEM
     % reproduces the underlying conventional GEM, aside from the
     % annotation/date/description/version fields it does not restore and the
-    % geneShortNames field it adds.
+    % geneShortNames field, which depends on the RAVEN version.
     geckoPath = findGECKOroot;
     adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM', 'TestGEMAdapter.m'));
     model = getGeckoTestModel();
@@ -257,7 +257,9 @@ function testsaveECModel_tc0009(testCase)
     % Test loading of conventional GEM
     evalc('loadedModel = loadConventionalGEM('''',adapter);'); % Avoid throwing or warnings
     model=rmfield(model,{'annotation','date','description','version'});
-    model.geneShortNames=model.genes;
+    if isfield(loadedModel,'geneShortNames')
+        loadedModel=rmfield(loadedModel,'geneShortNames');
+    end
     verifyEqual(testCase, model, loadedModel)
 end
 
@@ -647,6 +649,12 @@ function testKcatsFromDLKcatDockerSubset_tc0015(testCase)
     verifyEqual(testCase,kcatList.rxns', {'R2a_EXP_1','R2a_EXP_1','R2a_EXP_2'})
     verifyEqual(testCase,kcatList.genes', {'G1','G2','G3'})
     verifyEqual(testCase,kcatList.substrates', {'m1','m1','m1'})
+
+    % The same subset as names and as indices gives the same rows.
+    byName = runDLKcatWithFakeDocker(testCase, ecModel, adapter, {'R2a_EXP_1','R2a_EXP_2'});
+    verifyEqual(testCase, byName.rxns, kcatList.rxns)
+    byIndex = runDLKcatWithFakeDocker(testCase, ecModel, adapter, find(ecRxns));
+    verifyEqual(testCase, byIndex.rxns, kcatList.rxns)
 end
 
 
@@ -1393,27 +1401,32 @@ end
 
 
 function testRelaxProteomicsGreedyExhaustsCandidates_tc0027(testCase)
-    % Verifies that when minimalGrowth is unreachable, relaxProteomicsGreedy
-    % relaxes every eligible enzyme (P5 then P4, in shadow-price order) and
-    % returns normally with converged=false, reporting finalGrowth=90, once
-    % candidates run out -- distinct from the maxIterations case below,
-    % which raises an error instead.
+    % When minimalGrowth is unreachable, relaxProteomicsGreedy relaxes P5,
+    % whose bound limits growth, and returns with converged false and growth
+    % 90. The bound of P4 does not limit growth, so P4 is not relaxed.
     ecModel = fixtureForRelaxProteomicsGreedy();
-    result = relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000);
+    [result, relaxedModel] = relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000);
     verifyFalse(testCase, result.converged)
     verifyEqual(testCase, result.finalGrowth, 90, 'AbsTol', 1e-9)
-    verifyEqual(testCase, sort(fieldnames(result.relaxed)), sort({'P5';'P4'}))
+    verifyEqual(testCase, fieldnames(result.relaxed), {'P5'})
+    verifyEqual(testCase, relaxedModel.ub(strcmp(relaxedModel.rxns, 'usage_prot_P4')), 5)
+
+    % The protein pool limits growth at 90 and P5 is used below its bound.
+    % The balance of P5 has the shadow price of its share of the pool, and
+    % relaxing P5 does not raise growth.
+    ecModel.ub(strcmp(ecModel.rxns, 'usage_prot_P5')) = 900;
+    result = relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000);
+    verifyEqual(testCase, result.finalGrowth, 90, 'AbsTol', 1e-9)
+    verifyEmpty(testCase, fieldnames(result.relaxed))
 end
 
 
 function testRelaxProteomicsGreedyMaxIterationsRaises_tc0028(testCase)
-    % Verifies that maxIterations=1 stops relaxProteomicsGreedy after
-    % relaxing only P5 (growth=90, still below the unreachable target) while
-    % an eligible candidate (P4) remains: this raises an error rather than
-    % returning as if converged or exhausted.
+    % With no relaxation allowed, relaxProteomicsGreedy raises an error while
+    % the bound of P5 still limits growth below the target.
     ecModel = fixtureForRelaxProteomicsGreedy();
     try
-        relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000, 'maxIterations', 1);
+        relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000, 'maxIterations', 0);
         raised = false;
     catch
         raised = true;
@@ -2010,10 +2023,11 @@ function testReportEnzymeUsageSkipsOnlyFullyInactiveEnzymes_tc0045(testCase)
     ecModel.rxns     = {'Ra';'Rb';'Rc';'Rd';'Re';'Rf';'Rg';'prot_pool_exchange'};
     ecModel.rxnNames = ecModel.rxns;
     ecModel.grRules  = {'';'';'';'';'';'';'';''};
-    ecModel.mets     = {'prot_P3'};
-    ecModel.S        = zeros(1,numel(ecModel.rxns));
-    ecModel.S(1,strcmp(ecModel.rxns,'Re')) = -1;
-    ecModel.S(1,strcmp(ecModel.rxns,'Rf')) = -1;
+    ecModel.mets     = {'prot_P1';'prot_P2';'prot_P3'};
+    ecModel.S        = zeros(3,numel(ecModel.rxns));
+    ecModel.S(1,ismember(ecModel.rxns,{'Ra','Rb'})) = -1;
+    ecModel.S(2,ismember(ecModel.rxns,{'Rc','Rd'})) = -1;
+    ecModel.S(3,ismember(ecModel.rxns,{'Re','Rf','Rg'})) = -1;
     ecModel.ub       = 1000*ones(numel(ecModel.rxns),1);
     ecModel.ub(strcmp(ecModel.rxns,'prot_pool_exchange')) = 100;
 
@@ -2467,7 +2481,8 @@ end
 
 function testGECKOInstallerIsOlderVersion_tc0059(testCase)
     % Versions compare from major down to the first number that differs;
-    % a pre-release ranks before its release.
+    % a pre-release ranks before its release, and two pre-releases by type
+    % and number (see tc0990).
     older = @GECKOInstaller.isOlderVersion;
     verifyTrue(testCase, older('3.2.5', '3.2.6'))
     verifyTrue(testCase, older('3.2.6', '4.0.0'))
@@ -2477,7 +2492,7 @@ function testGECKOInstallerIsOlderVersion_tc0059(testCase)
     verifyFalse(testCase, older('3.0.0b1', '2.9.1'))
     verifyFalse(testCase, older('3.2.6', '3.2.6'))
     verifyFalse(testCase, older('4.0.0', '4.0.0b1'))
-    verifyFalse(testCase, older('4.0.0b1', '4.0.0b2'))
+    verifyTrue(testCase, older('4.0.0b1', '4.0.0b2'))
 end
 
 function testGECKOInstallerIgnoresRavenPrerelease_tc0284(testCase)
@@ -2530,6 +2545,11 @@ function testEcFSEOFSelectsTargetsByCorrelation_tc0100(testCase)
     % The default corrThreshold is 0.9
     sameAsDefault = ecFSEOF(ecModel, 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter, 'corrThreshold', 0.9);
     verifyEqual(testCase, sameAsDefault.rxnTargets, fseof.rxnTargets)
+
+    % A model without short gene names leaves the names empty
+    unnamed = ecFSEOF(rmfield(ecModel, 'geneShortNames'), 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter);
+    verifyEqual(testCase, unnamed.geneTargets(:,1), fseof.geneTargets(:,1))
+    verifyTrue(testCase, all(cellfun(@isempty, unnamed.geneTargets(:,2))))
 
     % The correlation of a reaction cannot exceed 1: a threshold above 1 gives no targets
     none = ecFSEOF(ecModel, 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter, 'corrThreshold', 1.5);
@@ -2600,7 +2620,9 @@ function testKcatsFromDLKcatViaDefault_tc0701(testCase)
     % An ecRxns that is given but selects nothing is an error; leaving it out
     % predicts for all reactions.
     verifyError(testCase, @() kcatsFromDLKcat(ecModel, 'via', 'okp', 'ecRxns', [], ...
-        'save', false, 'modelAdapter', adapter), 'kcatsFromOKP:ecRxns')
+        'save', false, 'modelAdapter', adapter), 'kcatsFromDLKcat:ecRxns')
+    verifyError(testCase, @() kcatsFromDLKcat(ecModel, 'via', 'okp', 'ecRxns', {'nope'}, ...
+        'save', false, 'modelAdapter', adapter), 'kcatsFromDLKcat:ecRxns')
 end
 
 
@@ -2828,6 +2850,8 @@ function testKcatDecisionsFileHeader_tc0714(testCase)
     [ecModel, adapter, project] = buildScratchProject();
     cleanupDir = onCleanup(@() rmdir(project, 's'));
     delete(fullfile(project, 'data', 'customKcats.tsv'));
+    % The project has no kcat source file, so there is no standard kcat to assign.
+    adapter.params.kcat_assignment = struct('standard', false);
     [~, decisions] = evalc('collectKcats(ecModel, ''modelAdapter'', adapter);');
     verifyEqual(testCase, decisions.Properties.VariableNames, ...
         {'ecRxn','stage','source','kcat','candidates','spreadLog10','sdLog10'})
@@ -3034,16 +3058,17 @@ function testLegacyCustomKcats_tc0725(testCase)
 end
 
 function testRelaxProteomicsGreedyLastIterationUsesUpCandidates_tc0726(testCase)
-    % When the last allowed relaxation uses up the candidates (P5, then P4)
-    % without reaching the target, relaxProteomicsGreedy warns and returns
+    % When no bound limits growth after the last allowed relaxation (P5) and
+    % the target is not reached, relaxProteomicsGreedy warns and returns
     % converged false instead of raising the iteration error.
     ecModel = fixtureForRelaxProteomicsGreedy();
     lastwarn('', '');
-    result = relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000, 'maxIterations', 2);
+    result = relaxProteomicsGreedy(ecModel, 'minimalGrowth', 1000, 'maxIterations', 1);
     verifyFalse(testCase, result.converged)
-    verifyEqual(testCase, sort(fieldnames(result.relaxed)), sort({'P5';'P4'}))
+    verifyEqual(testCase, fieldnames(result.relaxed), {'P5'})
     verifyEqual(testCase, result.finalGrowth, 90, 'AbsTol', 1e-9)
-    verifySubstring(testCase, lastwarn(), 'no more candidates')
+    [~, warnId] = lastwarn();
+    verifyEqual(testCase, warnId, 'relaxProteomicsGreedy:notLimiting')
 end
 
 function testKcatsFromDLKcatDockerInput_tc0727(testCase)
@@ -3114,6 +3139,110 @@ function testLoadDatabasesNeedsUniprotID_tc0729(testCase)
     verifyError(testCase, @() loadDatabases('uniprot', adapter), 'loadDatabases:noUniprotID')
 end
 
+function testFlexibilizeEnzConcsTestsEnzymesTogether_tc0930(testCase)
+    % R2 and R4 are blocked, so R3 (P4) and R5 (P5) are in series and the
+    % growth rate is the flux through both. With kcat 10 per second, the
+    % coefficient of an enzyme is MW/(10*3600) per unit of flux, so a
+    % concentration of MW/36000 mg/gDCW lets a flux of 1 pass: P4 and P5 each
+    % cap growth at 1, and raising one of them gives no gain. With all usage
+    % upper bounds at 1000 and the protein pool at 1e6 the target of 5 is
+    % reached. The message states that the enzymes limit growth together and
+    % does not say that the growth rate is unrelated to enzyme constraints;
+    % no bound is changed.
+    adapter = ModelAdapterManager.getAdapter(fullfile(findGECKOroot,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));
+    adapter.params.bioRxn = 'R5';
+    ecModel = fixtureForRelaxProteomicsGreedy();
+    ecModel = setProtPoolSize(ecModel, 1000, 1, 1, adapter);
+    blocked = startsWith(ecModel.rxns, 'R2') | startsWith(ecModel.rxns, 'R4');
+    ecModel.lb(blocked) = 0;
+    ecModel.ub(blocked) = 0;
+    ecModel.ec.concs(:) = NaN;
+    for enzyme = {'P4', 'P5'}
+        idx = strcmp(ecModel.ec.enzymes, enzyme{1});
+        ecModel.ec.concs(idx) = ecModel.ec.mw(idx) / 36000;
+    end
+    ecModel = constrainEnzConcs(ecModel);
+    verifyEqual(testCase, solveLP(ecModel).f, 1, 'RelTol', 1e-6)
+
+    [text, flexModel, flexEnz] = evalc('flexibilizeEnzConcs(ecModel, ''expGrowth'', 5, ''modelAdapter'', adapter, ''verbose'', false)');
+    verifySubstring(testCase, text, 'Several enzymes limit growth together')
+    verifyEmpty(testCase, strfind(text, 'not related'))
+    verifyEmpty(testCase, flexEnz.uniprotIDs)
+    verifyEqual(testCase, flexModel.ub, ecModel.ub)
+
+    % The same with caps that let a flux of 0.0195 pass and a target of 0.02:
+    % the gain of 0.0005 is below 0.001 and is still a gain
+    slow = ecModel;
+    slow.ec.concs = ecModel.ec.concs * 0.0195;
+    slow = constrainEnzConcs(slow);
+    text = evalc('flexibilizeEnzConcs(slow, ''expGrowth'', 0.02, ''modelAdapter'', adapter, ''verbose'', false)');
+    verifySubstring(testCase, text, 'Several enzymes limit growth together')
+end
+
+function testRelaxEnzConcsNamesUnmeasuredEnzymeThatLimits_tc0931(testCase)
+    % P5 is the only catalyst of R5 and has no measured concentration, but
+    % its usage upper bound is 0. No relaxation of the measured P4 or of the
+    % pool gives growth 50, so the error is raised; with all usage upper
+    % bounds and the pool at 1000 the growth is 90 (as in the test of
+    % relaxEnzConcs), so the message names P5 and does not say that the
+    % target is not limited by protein.
+    adapter = ModelAdapterManager.getAdapter(fullfile(findGECKOroot,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));
+    ecModel = fixtureForRelaxProteomicsGreedy();
+    ecModel.ec.concs(strcmp(ecModel.ec.enzymes, 'P5')) = NaN;
+    ecModel.ub(strcmp(ecModel.rxns, 'usage_prot_P5')) = 0;
+    try
+        evalc('relaxEnzConcs(ecModel, ''expGrowth'', 50, ''bioRxn'', ''R5'', ''modelAdapter'', adapter)');
+        error('relaxEnzConcs did not raise an error')
+    catch ME
+        verifyEqual(testCase, ME.identifier, 'relaxEnzConcs:infeasible')
+        verifySubstring(testCase, ME.message, 'P5')
+        verifyEmpty(testCase, strfind(ME.message, 'not limited by protein'))
+    end
+end
+
+function testReportEnzymeUsageDecidesOnUsageNotFlux_tc0932(testCase)
+    % The usage of E is capped at 1e-6 mg/gDCW and runs at the cap. The
+    % coefficient of prot_E in R1 is -20 mg per unit of flux, so the flux of
+    % R1 is 5e-8 (below 1e-7) while it draws 20*5e-8 = 1e-6 mg/gDCW (above
+    % 1e-7). The reaction is listed in both tables.
+    m.rxns = {'R1';'usage_prot_E';'prot_pool_exchange'};
+    m.rxnNames = m.rxns;
+    m.grRules = {'gE';'gE';''};
+    m.mets = {'prot_E'};
+    m.S = sparse([-20 1 0]);
+    m.lb = zeros(3,1);
+    m.ub = [1000;1e-6;1000];
+    m.ec.geckoLight = false;
+    m.ec.enzymes = {'E'};
+    m.ec.genes = {'gE'};
+    m.ec.rxns = {'R1'};
+    m.ec.kcat = 1;
+    m.ec.source = {''};
+    m.ec.concs = 1e-6;
+    m.ec.rxnEnzMat = 1;
+    usageData = getEnzymeUsage(m, [5e-8; 1e-6; 0]);
+    report = reportEnzymeUsage(m, usageData);
+    verifyEqual(testCase, report.highCapUsage.rxnID, {'R1'})
+    verifyEqual(testCase, report.topAbsUsage.rxnID, {'R1'})
+
+    % E is capped at 1e-8 mg/gDCW, below 1e-7: R1 draws 20*5e-10 = 1e-8. A
+    % second reaction with a flux of 1e-16 draws 2e-15, which is left out.
+    m.rxns = {'R1';'usage_prot_E';'prot_pool_exchange';'R2'};
+    m.rxnNames = m.rxns;
+    m.grRules = {'gE';'gE';'';'gE'};
+    m.S = sparse([-20 1 0 -20]);
+    m.lb = zeros(4,1);
+    m.ub = [1000;1e-8;1000;1000];
+    m.ec.rxns = {'R1';'R2'};
+    m.ec.kcat = [1;1];
+    m.ec.source = {'';''};
+    m.ec.concs = 1e-8;
+    m.ec.rxnEnzMat = [1;1];
+    usageData = getEnzymeUsage(m, [5e-10; 1e-8; 0; 1e-16]);
+    report = reportEnzymeUsage(m, usageData);
+    verifyEqual(testCase, report.highCapUsage.rxnID, {'R1'})
+end
+
 function [ecModel, adapter, project] = buildScratchProject()
     % An ecModel of the test model with a temporary copy of the test
     % project folder (the tracked test data is not modified).
@@ -3159,8 +3288,14 @@ function kcatList = runDLKcatWithFakeDocker(testCase, ecModel, adapter, ecRxns)
     cleanupDirs = onCleanup(@() cellfun(@(d) rmdir(d, 's'), {project, binDir}));
     adapter.params.path = project;
     ecModel.metSmiles = repmat({'C'}, numel(ecModel.mets), 1);
-    [~, kcatList] = evalc(['kcatsFromDLKcat(ecModel, ''via'', ''docker'', ''ecRxns'', ecRxns, ' ...
-        '''save'', false, ''modelAdapter'', adapter)']);
+    if isempty(ecRxns)
+        % An empty ecRxns is an error: leave the option out for all reactions.
+        [~, kcatList] = evalc(['kcatsFromDLKcat(ecModel, ''via'', ''docker'', ' ...
+            '''save'', false, ''modelAdapter'', adapter)']);
+    else
+        [~, kcatList] = evalc(['kcatsFromDLKcat(ecModel, ''via'', ''docker'', ''ecRxns'', ecRxns, ' ...
+            '''save'', false, ''modelAdapter'', adapter)']);
+    end
     verifyTrue(testCase, all(kcatList.kcats == 2.5))
 end
 
@@ -3202,4 +3337,225 @@ function testRemovedGECKO3FunctionsNameTheirReplacement_tc0731(testCase)
         verifyEqual(testCase, err.identifier, 'GECKO:removedFunction')
         verifySubstring(testCase, err.message, cases{k, 2})
     end
+end
+
+function testKcatsFromOKPAssignsToPairsOfTheInput_tc0865(testCase)
+    % Ra: A + ATP -> B + ADP and Rb: ATP -> C share one enzyme. ATP and ADP
+    % are a currency pair, so the input has only A for Ra and ATP for Rb. The
+    % prediction for ATP (3.2) goes to Rb alone, the prediction for A (12.5)
+    % to Ra alone.
+    [adapter, model] = okpProject(testCase, 'fanout');
+    dataDir = fullfile(adapter.params.path, 'data');
+    writeLines(fullfile(dataDir, 'OKP_job_catapro.txt'), {'jobId: j1', 'resultOf: j1'});
+    writeLines(fullfile(dataDir, 'OKP_output_catapro.csv'), { ...
+        'kcat (1/s),Source kcat,Extra Info kcat,Protein Sequence,Substrate', ...
+        '12.5,Prediction from CataPro,,MSEQ,CCO', ...
+        '3.2,Prediction from CataPro,,MSEQ,NCCO'});
+    kcatList = kcatsFromOKP(model, 'method', 'CataPro', 'useStored', true, 'save', false, 'modelAdapter', adapter);
+    verifyEqual(testCase, kcatList.rxns, {'Ra'; 'Rb'})
+    verifyEqual(testCase, kcatList.substrates, {'metabolite a'; 'ATP'})
+    verifyEqual(testCase, kcatList.kcats, [12.5; 3.2])
+end
+
+function testKcatsFromOKPInputHasOneRowPerPair_tc0866(testCase)
+    % r1: A + B -> C and r2: A -> D with one enzyme: the pairs are (enzyme, A)
+    % twice and (enzyme, B) once, so the input has two rows, in the order of
+    % first occurrence.
+    [adapter, model] = okpProject(testCase, 'duplicate');
+    oldEnv = getenv('OKP_API_KEY');
+    cleanupEnv = onCleanup(@() setenv('OKP_API_KEY', oldEnv));
+    setenv('OKP_API_KEY', '');
+    try
+        evalc('kcatsFromOKP(model, ''method'', ''KinForm-H'', ''save'', false, ''modelAdapter'', adapter);');
+    catch
+    end
+    verifyEqual(testCase, readLines(fullfile(adapter.params.path, 'data', 'OKP.csv')), ...
+        {'Protein Sequence,Substrate'; 'MSEQ,CCO'; 'MSEQ,CCN'})
+end
+
+function testKcatsFromDLKcatDockerFailureKeepsOutput_tc0868(testCase)
+    % A failed Docker run leaves the earlier predictions in data/DLKcat.tsv as
+    % they were, and no input file behind.
+    assumeTrue(testCase, isunix && ~ismac, 'The docker script needs Linux.')
+    [adapter, model] = okpProject(testCase, 'duplicate');
+    binDir = tempname;
+    mkdir(binDir);
+    testCase.addTeardown(@() rmdir(binDir, 's'));
+    fid = fopen(fullfile(binDir, 'docker'), 'w');
+    fprintf(fid, '%s\n', '#!/bin/bash', 'if [ "$1" = "--version" ]; then exit 0; fi', 'exit 1');
+    fclose(fid);
+    system(['chmod +x "' fullfile(binDir, 'docker') '"']);
+    oldPath = getenv('PATH');
+    cleanupPath = onCleanup(@() setenv('PATH', oldPath));
+    setenv('PATH', [binDir pathsep oldPath]);
+    earlier = {'r1', 'g1', 'metabolite a', 'CCO', 'MSEQ', '5'};
+    outFile = fullfile(adapter.params.path, 'data', 'DLKcat.tsv');
+    writeLines(outFile, {strjoin(earlier, sprintf('\t'))});
+    failed = false;
+    try
+        evalc('kcatsFromDLKcat(model, ''via'', ''docker'', ''save'', false, ''modelAdapter'', adapter);');
+    catch
+        failed = true;
+    end
+    verifyTrue(testCase, failed)
+    verifyEqual(testCase, readLines(outFile), {strjoin(earlier, sprintf('\t'))})
+    verifyFalse(testCase, isfile(fullfile(adapter.params.path, 'data', 'DLKcat_input.tsv')))
+end
+
+function testKcatsFromDLKcatReadsFileWithoutHeader_tc0869(testCase)
+    % The first line is a header only when its kcat field is not a number: a
+    % file with two rows and no header gives two kcats, the same rows after a
+    % header line give the same two.
+    [adapter, model] = okpProject(testCase, 'duplicate');
+    outFile = fullfile(adapter.params.path, 'data', 'DLKcat.tsv');
+    rows = {sprintf('r1\tg1\tmetabolite a\tCCO\tMSEQ\t5'), sprintf('r2\tg1\tmetabolite a\tCCO\tMSEQ\t7')};
+    header = sprintf('rxns\tgenes\tsubstrates\tsmiles\tsequence\tkcat');
+    for lines = {rows, [{header}, rows]}
+        writeLines(outFile, lines{1});
+        [~, kcatList] = evalc('kcatsFromDLKcat(model, ''via'', ''file'', ''save'', false, ''modelAdapter'', adapter);');
+        verifyEqual(testCase, kcatList.rxns, {'r1'; 'r2'})
+        verifyEqual(testCase, kcatList.kcats, [5; 7])
+    end
+end
+
+function [adapter, model] = okpProject(testCase, kind)
+    % A project folder and a model with one enzyme (sequence MSEQ).
+    % 'fanout': Ra: A + ATP -> B + ADP and Rb: ATP -> C.
+    % 'duplicate': r1: A + B -> C and r2: A -> D.
+    adapter = ModelAdapterManager.getAdapter(fullfile(findGECKOroot, 'test', 'unit_tests', 'ecTestGEM', 'TestGEMAdapter.m'));
+    scratch = tempname;
+    mkdir(fullfile(scratch, 'data'));
+    testCase.addTeardown(@() rmdir(scratch, 's'));
+    adapter.params.path = scratch;
+    if strcmp(kind, 'fanout')
+        model.mets = {'A'; 'ATP'; 'B'; 'ADP'; 'C'};
+        model.metNames = {'metabolite a'; 'ATP'; 'metabolite b'; 'ADP'; 'metabolite c'};
+        model.metSmiles = {'CCO'; 'NCCO'; 'CCC'; 'NCCN'; 'CCCC'};
+        model.rxns = {'Ra'; 'Rb'};
+        model.S = sparse([-1 0; -1 -1; 1 0; 1 0; 0 1]);
+    else
+        model.mets = {'A'; 'B'; 'C'; 'D'};
+        model.metNames = {'metabolite a'; 'metabolite b'; 'metabolite c'; 'metabolite d'};
+        model.metSmiles = {'CCO'; 'CCN'; 'CCC'; 'CCCC'};
+        model.rxns = {'r1'; 'r2'};
+        model.S = sparse([-1 -1; -1 0; 1 0; 0 1]);
+    end
+    model.ec.rxns = model.rxns;
+    model.ec.geckoLight = false;
+    model.ec.genes = {'g1'};
+    model.ec.enzymes = {'g1'};
+    model.ec.sequence = {'MSEQ'};
+    model.ec.rxnEnzMat = sparse([1; 1]);
+end
+
+function writeLines(file, lines)
+    fid = fopen(file, 'w');
+    fprintf(fid, '%s\n', lines{:});
+    fclose(fid);
+end
+
+function lines = readLines(file)
+    lines = strsplit(strtrim(fileread(file)), newline)';
+end
+
+function testEcFSEOFKnocksOutTheGenesByTheirRules_tc0966(testCase)
+    % The essentiality of a gene is determined by blocking the reactions whose rule
+    % is false without it, in a full and in a light ecModel (which has no
+    % usage_prot_* reactions). G5 is needed for growth (R5), and G4 for the
+    % production target R3, which has a required flux in the test.
+    geckoPath = findGECKOroot;
+    adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM', 'TestGEMAdapter.m'));
+    model = getGeckoTestModel();
+    model.geneShortNames = model.genes;
+    adapter.params.bioRxn = 'R5';
+    for light = [false true]
+        ecModel = makeEcModel(model, light, adapter);
+        ecModel = getECfromGEM(ecModel);
+        ecModel.ec.kcat(:) = 100;
+        ecModel.ec.source(:) = {'manual'};
+        ecModel = applyKcatConstraints(ecModel);
+        ecModel = setProtPoolSize(ecModel, [], [], [], adapter);
+        fseof = ecFSEOF(ecModel, 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter);
+        verifyEqual(testCase, sort(fseof.geneTargets(:,1)), {'G4';'G5'})
+        verifyEqual(testCase, fseof.geneTargets(:,5), {'essential';'essential'})
+    end
+end
+
+function testEcFSEOFReactionTablesHaveTheAction_tc0968(testCase)
+    % The reaction tables have the action (OE, KD or KO) of each reaction as sixth
+    % column, as the gene table has it. With R3 enforced, the flux of R5 falls as
+    % the enzyme pool goes to R3 (KD), and the flux of R3 follows the enforced flux (OE).
+    geckoPath = findGECKOroot;
+    adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM', 'TestGEMAdapter.m'));
+    model = getGeckoTestModel();
+    model.geneShortNames = model.genes;
+    ecModel = makeEcModel(model, false, adapter);
+    ecModel = getECfromGEM(ecModel);
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R2_EXP_1')) = 50;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R2_EXP_2')) = 10;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R2_REV_EXP_1')) = 50;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R2_REV_EXP_2')) = 10;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R3')) = 20;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns,'R5')) = 100;
+    ecModel.ec.source(:) = {'manual'};
+    ecModel = applyKcatConstraints(ecModel);
+    ecModel = setProtPoolSize(ecModel, [], [], [], adapter);
+    adapter.params.bioRxn = 'R5';
+    fseof = ecFSEOF(ecModel, 'R3', 'S1', 'nSteps', 6, 'modelAdapter', adapter);
+    verifyEqual(testCase, size(fseof.rxnTargets, 2), 6)
+    verifyEqual(testCase, size(fseof.transportTargets, 2), 6)
+    verifyTrue(testCase, all(ismember(fseof.rxnTargets(:,6), {'OE','KD','KO'})))
+    verifyEqual(testCase, fseof.rxnTargets{strcmp(fseof.rxnTargets(:,1), 'R3'), 6}, 'OE')
+    verifyTrue(testCase, any(ismember(fseof.rxnTargets{strcmp(fseof.rxnTargets(:,1), 'R5'), 6}, {'KD','KO'})))
+end
+
+function testGECKOInstallerOrdersPrereleases_tc0990(testCase)
+    % Pre-releases of one release are ordered by type (a, then b, then rc)
+    % and then by number, and all come before the release: 4.0.0b2 is
+    % older than 4.0.0b10 (2 < 10, not "b10" < "b2" as text) and than
+    % 4.0.0rc1, and a version is not older than itself.
+    older = @GECKOInstaller.isOlderVersion;
+    verifyTrue(testCase, older('4.0.0b2', '4.0.0b10'))
+    verifyFalse(testCase, older('4.0.0b10', '4.0.0b2'))
+    verifyTrue(testCase, older('4.0.0b10', '4.0.0rc1'))
+    verifyFalse(testCase, older('4.0.0rc1', '4.0.0b10'))
+    verifyTrue(testCase, older('4.0.0a5', '4.0.0b1'))
+    verifyTrue(testCase, older('4.0.0rc1', '4.0.0'))
+    verifyFalse(testCase, older('4.0.0', '4.0.0rc1'))
+    verifyFalse(testCase, older('4.0.0b2', '4.0.0b2'))
+    verifyTrue(testCase, older('3.9.9', '4.0.0a1'))
+end
+
+function testGECKOInstallerUpdateInstructions_tc0991(testCase)
+    % A clone is updated with git pull; a downloaded copy is sent to the
+    % installation page.
+    verifySubstring(testCase, GECKOInstaller.updateInstructions(true), 'git pull')
+    notClone = GECKOInstaller.updateInstructions(false);
+    verifyFalse(testCase, contains(notClone, 'git pull'))
+    verifySubstring(testCase, notClone, 'gecko-docs.readthedocs.io')
+end
+
+function testGECKOInstallerRecognisesAddOn(testCase)
+    % MATLAB sets the path of an Add-On, so install and uninstall of
+    % GECKOInstaller leave it unchanged; any other folder is no Add-On.
+    verifyTrue(testCase, GECKOInstaller.isAddOnFolder( ...
+        fullfile('home', 'MATLAB Add-Ons', 'Toolboxes', 'GECKO Toolbox')))
+    verifyFalse(testCase, GECKOInstaller.isAddOnFolder(fullfile('home', 'GECKO')))
+end
+
+function testGECKOInstallerFilterIgnoresFoldersAboveGECKO_tc0992(testCase)
+    % GECKO is in <tmp>/mydocs/GECKO: "doc" is in the name of a folder above
+    % it, which must not remove every path. Below the root, the folders
+    % .git, .github, doc and tutorials are left out with what they hold, and
+    % root, src and src/a stay.
+    base = tempname;
+    root = fullfile(base, 'mydocs', 'GECKO');
+    mkdir(fullfile(root, 'src', 'a'));
+    for name = {'.git', '.github', 'tutorials', 'doc'}
+        mkdir(fullfile(root, name{1}, 'sub'));
+    end
+    testCase.addTeardown(@() rmdir(base, 's'))
+    paths = GECKOInstaller.GetFilteredSubPaths(root, GECKOInstaller.FILE_FILTER);
+    expected = {root, fullfile(root, 'src'), fullfile(root, 'src', 'a')};
+    verifyEqual(testCase, sort(strsplit(paths, pathsep)), sort(expected))
 end

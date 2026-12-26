@@ -3,11 +3,15 @@ function [result, model] = relaxProteomicsGreedy(model, varargin)
 % constraints.
 %
 % While growth is below minimalGrowth, finds the still-proteomics-constrained
-% enzyme (usage_prot_<id> upper bound below defaultUpperBound) with the
-% largest absolute shadow price on its prot_<id> mass-balance constraint,
-% fully relaxes it back to defaultUpperBound, re-solves, and repeats. An
-% enzyme with a concentration of 0 in model.ec.concs is a candidate like any
-% other and is relaxed in the same way.
+% enzyme (usage_prot_<id> upper bound below defaultUpperBound) whose bound
+% limits growth most, fully relaxes it back to defaultUpperBound, re-solves,
+% and repeats. The effect of a bound is the reduced cost of the usage
+% reaction: the growth that more of the enzyme gives, less the growth that
+% its share of the protein pool costs. It is computed from the shadow prices.
+% The function stops when no bound has a positive effect, because relaxing
+% any of the remaining enzymes then does not raise growth. An enzyme with a
+% concentration of 0 in model.ec.concs is a candidate like any other and is
+% relaxed in the same way.
 %
 % Parameters
 % ----------
@@ -27,7 +31,7 @@ function [result, model] = relaxProteomicsGreedy(model, varargin)
 % maxIterations : double
 %     safety cap on the number of relaxations; errors when this many
 %     relaxations were made, minimalGrowth is still not reached and
-%     eligible enzymes remain (default 100).
+%     the bound of an eligible enzyme still limits growth (default 100).
 % defaultUpperBound : double
 %     value to restore on a relaxed usage reaction, matching the shared-pool
 %     default makeEcModel itself sets (default 1000).
@@ -39,8 +43,9 @@ function [result, model] = relaxProteomicsGreedy(model, varargin)
 %       model.ec.concs value, so the caller can restore it later.
 %     - trace : struct array, one row per relaxation step, with fields
 %       iteration (0-based), relaxedUniprot, growthBefore, growthAfter,
-%       shadowPrice.
+%       shadowPrice (of the prot_<id> metabolite before the relaxation).
 %     - finalGrowth : objective value when the loop stopped.
+%       -Inf when the model has no optimal solution.
 %     - converged : true iff finalGrowth >= minimalGrowth.
 % model : struct
 %     the ecModel with the usage_prot_<id> upper bounds of the relaxed
@@ -58,14 +63,22 @@ function [result, model] = relaxProteomicsGreedy(model, varargin)
 % trade-off is that it fully unconstrains each selected enzyme with no
 % tighten-back pass, so the result is looser (less proteomics-faithful).
 %
-% There are two distinct non-convergence outcomes: running out of
-% eligible candidates before reaching minimalGrowth returns normally with
+% A model without an optimal solution has no shadow prices to rank the
+% enzymes by: the warning relaxProteomicsGreedy:infeasible is given, no enzyme
+% is relaxed and converged is false. relaxEnzConcs also relaxes the enzymes of
+% such a model.
+%
+% A step can leave growth unchanged when several bounds limit growth at the
+% same time, such as those of the subunits of a complex.
+%
+% There are two distinct non-convergence outcomes: when no eligible enzyme
+% has a bound that limits growth, the function returns with a warning and
 % converged=false; making maxIterations relaxations without reaching
-% minimalGrowth while candidates still remain raises an error instead.
+% minimalGrowth while such an enzyme remains raises an error instead.
 %
 % See also
 % --------
-% flexibilizeEnzConcs, getEnzymeBottlenecks
+% flexibilizeEnzConcs, relaxEnzConcs, getEnzymeBottlenecks
 
 p = parseRAVENargs(varargin, {'minimalGrowth', []; 'enzymeSet', []; ...
     'maxIterations', []; 'defaultUpperBound', []});
@@ -120,9 +133,8 @@ else
 end
 
 it = 0;
-while growth < minimalGrowth && ~isempty(candidates) && it < maxIterations
-    shadowPrices = abs(sol.sPrice(protMetIdx(candidates)));
-    [~, bestPos] = max(shadowPrices);
+[bestPos, limiting] = mostLimiting(model, sol, usageIdx(candidates));
+while growth < minimalGrowth && limiting && it < maxIterations
     targetIdx = candidates(bestPos);
     targetUniprot = model.ec.enzymes{targetIdx};
     sp = sol.sPrice(protMetIdx(targetIdx));
@@ -144,6 +156,7 @@ while growth < minimalGrowth && ~isempty(candidates) && it < maxIterations
     growth = newGrowth;
     sol = newSol;
     it = it + 1;
+    [bestPos, limiting] = mostLimiting(model, sol, usageIdx(candidates));
 end
 
 result.relaxed = relaxed;
@@ -151,11 +164,31 @@ result.trace = trace;
 result.finalGrowth = growth;
 result.converged = growth >= minimalGrowth;
 if ~result.converged
-    if isempty(candidates)
-        warning('relaxProteomicsGreedy: no more candidates to relax; stopping.')
+    if sol.stat ~= 1
+        warning('relaxProteomicsGreedy:infeasible', ['The model has no optimal solution, so there ' ...
+            'are no shadow prices to rank the enzymes by. Check the enzyme concentration and ' ...
+            'exchange constraints, or use relaxEnzConcs, which also relaxes the enzymes of a ' ...
+            'model without a solution.'])
+    elseif ~limiting
+        warning('relaxProteomicsGreedy:notLimiting', ['No remaining enzyme bound limits growth, so ' ...
+            'relaxing more enzymes does not raise it; stopping at %.4g (target %.4g).'], growth, minimalGrowth)
     else
         error('relaxProteomicsGreedy: did not converge in %d iterations (final growth %.4g < target %.4g).', ...
             maxIterations, growth, minimalGrowth)
     end
 end
+end
+
+function [pos, limiting] = mostLimiting(model, sol, rxnIdx)
+% Position in rxnIdx of the usage reaction whose upper bound limits the
+% optimum most, and whether relaxing that bound can raise the optimum. The
+% effect of a bound is the reduced cost, which is minus the sum of the shadow
+% prices of the metabolites times their coefficients.
+pos = [];
+limiting = false;
+if sol.stat ~= 1 || isempty(rxnIdx)
+    return
+end
+[effect, pos] = max(-(model.S(:, rxnIdx)' * sol.sPrice(:)));
+limiting = full(effect) > 1e-9;
 end

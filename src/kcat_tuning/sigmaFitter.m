@@ -5,6 +5,11 @@ function [model, sigma] = sigmaFitter(model, varargin)
 % one whose simulated growth rate best matches the provided experimental
 % growth rate, then applies it to the model's protein pool constraint.
 %
+% The growth rate of a sigma is the objective value of the model, so sigma is
+% fitted to the objective of the model and not to the growth reaction of the
+% model adapter. The bounds of the objective reaction are opened to [0, 1000]
+% before the scan and stay so in the returned model.
+%
 % Parameters
 % ----------
 % model : struct
@@ -31,7 +36,7 @@ function [model, sigma] = sigmaFitter(model, varargin)
 % -------
 % model : struct
 %     ecModel with protein pool exchange upper bound adapted to the optimal
-%     sigma-factor.
+%     sigma-factor, and the bounds of the objective reaction set to [0, 1000].
 % sigma : double
 %     optimal sigma-factor.
 %
@@ -42,6 +47,7 @@ function [model, sigma] = sigmaFitter(model, varargin)
 %     [model, sigma] = sigmaFitter(model, 'makePlot', false);
 %     [model, sigma] = sigmaFitter(model, growthRate, Ptot, f, makePlot, modelAdapter);
 
+warnOnGlpk('sigmaFitter');
 p = parseRAVENargs(varargin, { ...
     'growthRate',   []; ...
     'Ptot',         []; ...
@@ -95,10 +101,12 @@ for i=1:100
     model = setProtPoolSize(model, Ptot, f, sigma, modelAdapter);
     [solution, hsSol]  = solveLP(model,0,[],hsSol);
     if isempty(solution.x)
-        solution.x=zeros(length(model.rxns),1);
+        objValue = 0;
+    else
+        objValue = solution.f;
     end
-    objValues = [objValues; solution.x(objPos)];
-    errors    = [errors; abs(((growthRate-solution.x(objPos))/growthRate)*100)];
+    objValues = [objValues; objValue];
+    errors    = [errors; abs(((growthRate-objValue)/growthRate)*100)];
     sigParam  = [sigParam; sigma];
 end
 % Growth that is flat from some sigma on (a target above what the model can

@@ -1,80 +1,88 @@
 Function/File (in src)	Verification	Comments
 BrendaParser/*	Not explicitly tested - The code has existed for a long time	
-change_model/applyComplexData.m	tc0003, tc0004, tc0103, tc0501	
-change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250	
-change_model/findMetSmiles.m	tc0012, tc0407, tc0408	
-change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0512	
+change_model/applyComplexData.m	tc0003, tc0004, tc0103, tc0501, tc0837	
+change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0831, tc0832, tc0512, tc0910	
+change_model/findMetSmiles.m	tc0012, tc0407, tc0408, tc0874	
+change_model/applyKcatConstraints.m	tc0011, tc0215, tc0235, tc0238, tc0250, tc0512, tc0910	
 change_model/findMetSmiles.m	tc0012	
-change_model/getComplexData.m	tc0003, tc0004, tc0705 - File download not covered by test cases but is tested manually and works.	
-change_model/makeEcModel.m	tc0001, tc0002, tc0210, tc0212, tc0233, tc0234	
-change_model/setProtPoolSize.m	tc0005, tc0720	
+change_model/getComplexData.m	tc0003, tc0004, tc0705, tc0834, tc0835, tc0836, tc0838, tc0839 - File download not covered by test cases but is tested manually and works.	
+change_model/makeEcModel.m	tc0001, tc0002, tc0210, tc0212, tc0233, tc0234, tc0772, tc0800	
+change_model/setProtPoolSize.m	tc0005, tc0720, tc1049	
 change_model/getKcatAcrossIsoenzymes.m	tc0011, tc0252	
-change_model/getSubsetEcModel.m	tc0258, tc0259	
+change_model/getSubsetEcModel.m	tc0258, tc0259, tc0801, tc0805	
+change_model/getReactionsFromEnzyme.m	tc0802	
 deprecated/applyCustomKcats.m	tc0227, tc0228, tc0229, tc0230, tc0725 (deprecation warning)	
-enzyme_usage/getEnzymeUsage.m	tc0286, tc0507, tc0508	
-enzyme_usage/reportEnzymeUsage.m	tc0286, tc0508, tc0509	
-gather_kcats/fuzzyKcatMatching.m	tc0010, tc0223, tc0224, tc0225, tc0226, tc0231, tc0239	
-gather_kcats/getStandardKcat.m	tc0256, tc0257, tc0309, tc0310	
+enzyme_usage/getEnzymeUsage.m	tc0286, tc0507, tc0508, tc1073	
+enzyme_usage/reportEnzymeUsage.m	tc0286, tc0508, tc0509, tc0932	
+enzyme_usage/getEnzymeBottlenecks.m	tc0024, tc0277, tc0278, tc0279, tc0280, tc0281, tc0282, tc0283, tc1075	
+gather_kcats/fuzzyKcatMatching.m	tc0010, tc0223, tc0224, tc0225, tc0226, tc0231, tc0239, tc0860, tc0861, tc0862, tc0863, tc0864	
+gather_kcats/getStandardKcat.m	tc0256, tc0257, tc0309, tc0310, tc0900, tc0901, tc0902, tc1077, tc1078	
 deprecated/mergeDLKcatAndFuzzyKcats.m	tc0011; tc0241; tc0703 (deprecation warning)	
 deprecated/readDLKcatOutput.m	tc0724 (forwards to kcatsFromDLKcat)	
 deprecated/runDLKcat.m	tc0724 (deprecation error)
-gather_kcats/assignKcatValues.m	tc0011 - we did not test all possible parameterizations here; also tc0104, tc0311
+gather_kcats/assignKcatValues.m	tc0011 - we did not test all possible parameterizations here; also tc0104, tc0311, tc0906
 deprecated/writeDLKcatInput.m	tc0724 (deprecation error)
 gather_kcats/getEcRxnKeys.m	tc0070, tc0076	
-gather_kcats/saveKcatSource.m	tc0071, tc0073, tc0076, tc0078	
+gather_kcats/saveKcatSource.m	tc0071, tc0073, tc0076, tc0078, tc0871	
 gather_kcats/loadKcatSource.m	tc0071, tc0072, tc0073, tc0076, tc0077, tc0078, tc0302	
-gather_kcats/kcatsFromBrenda.m	tc0074, tc0078, tc0226	
-gather_kcats/kcatsFromDLKcat.m	tc0015, tc0727 (Docker replaced by a script), tc0035, tc0037, tc0074, tc0078, tc0303, tc0304, tc0701 - the default 'via' reads data/DLKcat.tsv or goes to OKP (tc0701 stops at the missing API key)	
-gather_kcats/kcatsFromOKP.m	tc0023 (input of a job), tc0030 (fetch with a replaced webread), tc0069 (CatRange), tc0075 - reads a stored result; the submit request itself needs the OKP service	
-gather_kcats/collectKcats.m	tc0079, tc0080, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0098, tc0300, tc0714, tc0725	
-gather_kcats/assignKcats.m	tc0079, tc0083	
-gather_kcats/updateKcatSources.m	tc0082, tc0087, tc0702 (dlkcat without data/DLKcat.tsv needs an OKP key)	
-gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0306, tc0721, tc0723	
-gather_kcats/loadBrendaMeasurements.m	tc0085	
-gather_kcats/ecTreeEstimate.m	tc0084, tc0307	
-gather_kcats/kcatsFromECTree.m	tc0086, tc0087, tc0308	
-gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090	
+gather_kcats/kcatsFromBrenda.m	tc0074, tc0078, tc0226, tc1070	
+gather_kcats/kcatsFromDLKcat.m	tc0015, tc0727 (Docker replaced by a script), tc0035, tc0037, tc0074, tc0078, tc0303, tc0304, tc0701, tc0868, tc0869, tc1056, tc1059, tc1072 - the default 'via' reads data/DLKcat.tsv or goes to OKP (tc0701 stops at the missing API key)	
+gather_kcats/kcatsFromOKP.m	tc0023 (input of a job), tc0030 (fetch with a replaced webread), tc0069 (CatRange), tc0075, tc0865, tc0866, tc1040, tc1057, tc1058 - reads a stored result; the submit request itself needs the OKP service	
+gather_kcats/collectKcats.m	tc0079, tc0080, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0098, tc0300, tc0714, tc0725, tc0900, tc0903, tc0904, tc0908, tc0911, tc1064	
+gather_kcats/assignKcats.m	tc0079, tc0083, tc0900	
+gather_kcats/updateKcatSources.m	tc0082, tc0087, tc0702 (dlkcat without data/DLKcat.tsv needs an OKP key), tc0871, tc1040, tc1054, tc1055, tc1068	
+gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0306, tc0721, tc0723, tc0873, tc0907	
+gather_kcats/loadBrendaMeasurements.m	tc0085, tc1052, tc1071	
+gather_kcats/ecTreeEstimate.m	tc0084, tc0307, tc1050	
+gather_kcats/kcatsFromECTree.m	tc0086, tc0087, tc0308, tc1052, tc1069	
+gather_kcats/kcatAssignmentConfig.m	tc0079, tc0081, tc0083, tc0087, tc0088, tc0089, tc0090, tc0907	
 gather_kcats/loadBrendaMeasurements.m	tc0085, tc0403	
 gather_kcats/ecTreeEstimate.m	tc0084	
 gather_kcats/kcatsFromECTree.m	tc0086, tc0087	
-gather_kcats/kcatsFromHomologs.m	tc0095, tc0096	
+gather_kcats/kcatsFromHomologs.m	tc0095, tc0096, tc0867, tc1053	
 gather_kcats/extractEnzymeSubstratePairs.m	tc0096, tc0015	
 gather_kcats/convertCustomKcats.m	tc0091, tc0092, tc0094, tc0725	
 change_model/upgradeEcModel.m	tc0093, tc0094, tc0099	
-io/loadProtData.m	tc0101, tc0102, tc0260, tc0298, tc0299, tc0313	
-change_model/addNewRxnsToEC.m	tc0211, tc0232, tc0237, tc0500	
-change_model/mapRxnsToConv.m	tc0213	
-flux_analysis/ecFVA.m	tc0214	
-flux_analysis/ecFSEOF.m	tc0100, tc0236, tc0706	
-limit_proteins/calculateFfactor.m	tc0502	
-limit_proteins/constrainEnzConcs.m	tc0503, tc0296, tc0297, tc0716	
+io/loadProtData.m	tc0101, tc0102, tc0260, tc0298, tc0299, tc0313, tc0933, tc1043, tc1044	
+change_model/addNewRxnsToEC.m	tc0211, tc0232, tc0237, tc0500, tc0803, tc0804	
+change_model/mapRxnsToConv.m	tc0213, tc0960	
+flux_analysis/ecFVA.m	tc0214, tc0961, tc1076	
+flux_analysis/ecFSEOF.m	tc0100, tc0236, tc0706, tc0966, tc0968, tc1074	
+limit_proteins/calculateFfactor.m	tc0502, tc1045	
+limit_proteins/constrainEnzConcs.m	tc0503, tc0296, tc0297, tc0716, tc1048	
 limit_proteins/constrainFluxData.m	tc0505	
-limit_proteins/fillEnzConcs.m	tc0504	
-limit_proteins/relaxProteomicsGreedy.m	tc0511, tc0707, tc0708, tc0726	
-limit_proteins/relaxEnzConcs.m	tc0715, tc0728 (perComplex)	
-utilities/upgradeGECKOproject.m	tc0094, tc0099	
+limit_proteins/fillEnzConcs.m	tc0504, tc0934, tc1047	
+limit_proteins/relaxProteomicsGreedy.m	tc0026, tc0027, tc0028, tc0511, tc0707, tc0708, tc0726, tc1041	
+limit_proteins/relaxEnzConcs.m	tc0715, tc0728 (perComplex), tc0931, tc1041, tc1042, tc1048	
+utilities/upgradeGECKOproject.m	tc0094, tc0099, tc0994, tc0995, tc0996, tc0997	
+utilities/warnOnGlpk.m	tc0771, tc1003	
 gather_kcats/reviewKcatAssignment.m	Has only been tested by running it manually, not tested by test cases
 gather_kcats/ecStatsFromBrenda.m	Not verified against real BRENDA data in this environment -- see its own TODO comment
-gather_kcats/mergeKcats.m	tc0240, tc0301	
-gather_kcats/reviewKcatAssignment.m	tc0402 (the ec-maximum check); the other checks have only been tested by running it manually
+gather_kcats/mergeKcats.m	tc0240, tc0301, tc1063	
+gather_kcats/reviewKcatAssignment.m	tc0402 (the ec-maximum check), tc1060, tc1061, tc1062, tc0909 (the isozymes of a light model); the other checks have only been tested by running it manually
 gather_kcats/ecStatsFromBrenda.m	tc0400, tc0401 - not verified against a real BRENDA pull
 gather_kcats/mergeKcats.m	tc0240	
+get_enzyme_data/applyECcodes.m	tc0841	
 get_enzyme_data/calculateMW.m	Not explicitly tested - The code has existed for a long time	
 get_enzyme_data/findECInDB.m	Called from getECfromDatabase - tested when that function is tested; also tc0242, tc0243, tc0244, tc0245, tc0246	
-get_enzyme_data/getECfromDatabase.m	tc0007, tc0404, tc0405, tc0406, tc0409 - does not test download of the databases - this is tested in the manual workflows for Yeast-GEM and Human-GEM	
-get_enzyme_data/getECfromGEM.m	tc0006	
+get_enzyme_data/getECfromDatabase.m	tc0007, tc0404, tc0405, tc0406, tc0409, tc0830, tc0833, tc0844 - does not test download of the databases - this is tested in the manual workflows for Yeast-GEM and Human-GEM	
+get_enzyme_data/getECfromGEM.m	tc0006, tc0840	
 get_enzyme_data/getECstring.m	Called from findECInDB - tested when that function is tested; also tc0246	
-download_databases/loadBRENDAdata.m	Called from fuzzyKcatMatching - tested when that function is tested; also tc0105, tc0220, tc0221, tc0222
+download_databases/loadBRENDAdata.m	Called from fuzzyKcatMatching - tested when that function is tested; also tc0105, tc0220, tc0221, tc0222, tc1051
 download_databases/fetchBrendaAsset.m	tc0085	
+download_databases/downloadKEGG.m	tc0843	
+download_databases/downloadUniProt.m	tc0842	
 download_databases/loadDatabases.m	Called from getECfromDatabase - tested when that function is tested., tc0729
-kcat_tuning/evotune/bestParsimonious.m	tc0600
+kcat_tuning/evotune/bestParsimonious.m	tc0600, tc0963
+kcat_tuning/evotune/isozymeTieMap.m	tc0962	
+kcat_tuning/evotune/selectTunableMask.m	tc0964, tc0965	
 kcat_tuning/evotune/*	Has only been tested by running it manually, not tested by test cases
 kcat_tuning/evotune/loadEvotuneData.m	tc0601, tc0602, tc0604
 kcat_tuning/evotune/*	resolveTunableContext by tc0312, tc0719; the evotune:noData check of cmaesKcatTuning and screenKcatLeverage by tc0709; the rest has only been tested by running it manually, not tested by test cases
 kcat_tuning/evotune/evotuneScore.m	not tested by a test case; the conditions, the distance and the carbon weights it calls are tested in RAVEN (tExperiments)
 kcat_tuning/findTopLimitations.m	Not explicitly tested - The code has existed for a long time
-kcat_tuning/sensitivityTuning.m	tcm0001, tc0251, tc0253, tc0254
-kcat_tuning/sigmaFitter.m	tc0020, tc0255, tc0710
+kcat_tuning/sensitivityTuning.m	tcm0001, tc0251, tc0253, tc0254, tc0967, tc0969, tc1065, tc1066
+kcat_tuning/sigmaFitter.m	tc0020, tc0255, tc0710, tc1067
 kcat_tuning/topUsedEnzymes.m	Not explicitly tested - The code has existed for a long time	Not sure this works anymore - written for the old model structure?
 limit_proteins/constrainProtConcs.m	tc0013	
 limit_proteins/findLimitingUBs.m	Not explicitly tested - The code has existed for a long time	Probably not relevant anymore, remove?
@@ -82,28 +90,28 @@ limit_proteins/fitGAM.m
 limit_proteins/flexibilizeProteins.m	Not explicitly tested - The code has existed for a long time	Probably not relevant anymore, remove?
 limit_proteins/readProteomics.m	tc0013	
 limit_proteins/flexibilizeProtConcs.m	tc0013	
-limit_proteins/getConcControlCoeffs.m	tc0013, tc0712, tc0718	
-limit_proteins/flexibilizeEnzConcs.m	tc0013, tc0273, tc0274, tc0275, tc0276 (perComplex option), tc0296, tc0297, tc0317 (measured zero), tc0713, tc0717	
+limit_proteins/getConcControlCoeffs.m	tc0013, tc0712, tc0718, tc1048	
+limit_proteins/flexibilizeEnzConcs.m	tc0013, tc0273, tc0274, tc0275, tc0276 (perComplex option), tc0296, tc0297, tc0317 (measured zero), tc0713, tc0717, tc0930, tc1048	
 limit_proteins/getComplexFamilies.m	tc0262, tc0263, tc0264, tc0265, tc0266	
-limit_proteins/levelComplexConcs.m	tc0267, tc0268, tc0269, tc0270, tc0271, tc0272, tc0315, tc0316	
+limit_proteins/levelComplexConcs.m	tc0267, tc0268, tc0269, tc0270, tc0271, tc0272, tc0315, tc0316, tc1046	
 limit_proteins/getIsozymeCoverage.m	tc0287, tc0288, tc0289, tc0290, tc0291, tc0314	
 limit_proteins/zeroUnmeasuredIsozymes.m	tc0292, tc0293, tc0294, tc0295	
 deprecated/updateProtPool.m	tc0703 (deprecation warning; errors on a GECKO 3.2+ ecModel)	
 deprecated/adapterTemplate.m	tc0703 (via createGECKOproject with adapterFormat 'class')	
 model_adapter/ModelAdapter.m	Base class for adapters, not explicitly tested.	
-model_adapter/ModelAdapterManager.m	tc0008, tc0067	
+model_adapter/ModelAdapterManager.m	tc0008, tc0067, tc0999	
 model_adapter/readAdapterToml.m	tc0061, tc0062	
 model_adapter/writeAdapterToml.m	tc0063	
-model_adapter/loadAdapterParams.m	tc0064, tc0065	
+model_adapter/loadAdapterParams.m	tc0064, tc0065, tc0872, tc0873, tc1000, tc1001, tc1002	
 model_adapter/convertAdapterToToml.m	tc0066	
-model_adapter/TomlAdapter.m	tc0066, tc0067	
+model_adapter/TomlAdapter.m	tc0066, tc0067, tc0998	
 model_adapter/adapterParameters.tsv	tc0064, tc0065, tc0722	
-model_adapter/adapterTemplate.toml	tc0068	
+model_adapter/adapterTemplate.toml	tc0068, tc0997	
 utilities/createGECKOproject.m	tc0068, tc0703 (deprecated 'class' format), tc0704 (.gitignore)	
 utilities/*	Not explicitly tested - The code has existed for a long time. There are a lot of functions in here, unclear which of them are still useful and functional.	
 io/loadConventionalGEM.m	tc0009, tc0711
 io/loadEcModel.m	tc0009, tc0099
-io/saveEcModel.m	tc0009, tc0099, tc0603
+io/saveEcModel.m	tc0009, tc0099, tc0603, tc0806
 io/loadEcModel.m	tc0009, tc0099, tc0700
 io/saveEcModel.m	tc0009, tc0099, tc0700
 tutorials/full_ecModel/model_adapter.toml	tcm0001 - does not test all aspects of the adapter, but some.	
@@ -116,10 +124,33 @@ tutorials/tutorial_yeast-GEM/code/sumBioMass.m	Not explicitly tested - The code 
 tutorials/tutorial_yeast-GEM/code/sumProtein.m	Not explicitly tested - The code has existed for a long time	
 gather_kcats/formatKcatSource.m	tc0701, tc0702, tc0703, tc0706, tc0707, tc0713, tc0714, tc0718	
 gather_kcats/parseKcatSource.m	tc0704, tc0705, tc0706, tc0709, tc0710, tc0711, tc0712, tc0715, tc0716, tc0717, tc0719, tc0720, tc0721, tc0722	
-gather_kcats/assignKcatValues.m	tc0707 - the source text of a match	
-gather_kcats/getStandardKcat.m	tc0709 - the tuned standard row is kept	
-gather_kcats/removeStandardKcat.m	tc0710	
-gather_kcats/reviewKcatAssignment.m	tc0711 - the labels custom and standard are recognised by their origin	
+gather_kcats/assignKcatValues.m	tc0707 - the source text of a match, tc0906	
+gather_kcats/getStandardKcat.m	tc0709 - the tuned standard row is kept, tc0900, tc0901, tc0902	
+gather_kcats/removeStandardKcat.m	tc0710, tc0900, tc0905	
+gather_kcats/reviewKcatAssignment.m	tc0711 - the labels custom and standard are recognised by their origin, tc0909	
 change_model/setKcatForReactions.m	tc0708	
 kcat_tuning/sensitivityTuning.m	tc0713, tc0714 - the tuning status of the source	
 kcat_tuning/evotune/*	resolveTunableContext by tc0712; the tuning status that cmaesKcatTuning writes into the source has not been tested by a test case	
+gather_kcats/kcatsForReactions.m	tc0751, tc0870	
+gather_kcats/kcatSourceInputs.m	tc0871, tc0876	
+change_model/makeEcModel.m	tc1010, tc1026, tc1027, tc1028, tc1029, tc1030, tc1032 - one enzyme per UniProt accession	
+change_model/mergeSharedEnzymes.m	tc1022, tc1023, tc1024, tc1025, tc1026, tc1034, tc1037, tc1038	
+change_model/splitEcGenes.m	tc1013, tc1019, tc1031, tc1033 - used by the functions that read the genes of an enzyme	
+change_model/gprToDnf.m	tc0210, tc1033	
+change_model/getLightIsozymes.m	tc1033, tc1035, tc1036, tc1037 - used by getSubsetEcModel and mergeSharedEnzymes	
+change_model/getSubsetEcModel.m	tc1013, tc1033, tc1035, tc1036	
+change_model/addNewRxnsToEC.m	tc1019, tc1020, tc1030	
+change_model/applyComplexData.m	tc1018	
+change_model/getReactionsFromEnzyme.m	tc1015	
+change_model/applyKcatConstraints.m	tc1011, tc1018, tc1032	
+change_model/upgradeEcModel.m	tc1022	
+enzyme_usage/getEnzymeUsage.m	tc1016	
+limit_proteins/fillEnzConcs.m	tc1012	
+limit_proteins/constrainEnzConcs.m	tc1012, tc1017	
+limit_proteins/getIsozymeCoverage.m	tc1017	
+limit_proteins/zeroUnmeasuredIsozymes.m	tc1017	
+flux_analysis/ecFSEOF.m	tc0966, tc1014, tc1039	
+get_enzyme_data/getECfromDatabase.m	tc1031	
+io/loadEcModel.m	tc1021, tc1025	
+io/saveEcModel.m	tc1021, tc1025	
+gather_kcats/private/ecRxnsToLogical.m	tc0308, tc0015, tc0701, tc0752 - the subset of kcatsFromECTree, kcatsFromDLKcat and kcatsFromOKP	

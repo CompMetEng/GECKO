@@ -24,7 +24,7 @@ is very useful for us to replicate the problem you encountered. -->
 * Operating system: <!-- Windows/Mac/Linux; include version -->
 * MATLAB version: <!-- E.g. 2022b -->
 * GECKO version: <!-- Have you tried the latest GECKO version? -->
-* RAVEN version: <!-- Output from checkInstallation -->
+* RAVEN version: <!-- Output from checkRaven -->
 * Solver: <!-- Gurobi (include version) / glpk / cobra / etc. --> 
 
 #### I hereby confirm that:
