@@ -1505,7 +1505,7 @@ end
 
 function testKcatsFromOKPFetchesJob_tc0030(testCase)
     % With a submitted job, kcatsFromOKP fetches the result from the OKP
-    % API, stores it and records which job it came from. The API is
+    % API. Without save the job is kept and nothing is written. The API is
     % replaced by a webread on the path that reports the job as completed
     % and returns a result, so no request leaves the machine.
     oldEnv = getenv('OKP_API_KEY');
@@ -1544,8 +1544,8 @@ function testKcatsFromOKPFetchesJob_tc0030(testCase)
     verifyEqual(testCase, kcatList.kcats, 12.5)
     verifyEqual(testCase, kcatList.kcatSource, {'OKP-KinForm-H'})
     verifyEqual(testCase, kcatList.source, 'OpenKineticsPredictor')
-    verifyTrue(testCase, isfile(fullfile(scratchDir, 'data', 'OKP_output_kinform_h.csv')))
-    verifySubstring(testCase, fileread(fullfile(scratchDir, 'data', 'OKP_job_kinform_h.txt')), 'resultOf: j7')
+    left = dir(fullfile(scratchDir, 'data', '**', '*'));
+    verifyEqual(testCase, {left(~[left.isdir]).name}, {'OKP_job_kinform_h.txt'})
 end
 
 
