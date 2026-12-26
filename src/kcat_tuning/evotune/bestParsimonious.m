@@ -7,6 +7,9 @@ function point = bestParsimonious(points,varargin)
 % below that, two vectors are not meaningfully different in fit, so the
 % sparser one is kept.
 %
+% A point with a NaN RMSE is never chosen; when every RMSE is NaN, no point
+% qualifies and the function gives an error.
+%
 % Parameters
 % ----------
 % points : struct array
@@ -33,6 +36,9 @@ if isempty(points)
     error('points is empty.')
 end
 rmses = [points.rmse];
+if all(isnan(rmses))
+    error('bestParsimonious:allNaN', 'Every point has a NaN rmse.')
+end
 bestRmse = min(rmses);
 within = points(rmses <= bestRmse * (1+tolerance));
 [~,idx] = min([within.nChanged]);

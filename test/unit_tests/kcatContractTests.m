@@ -119,8 +119,8 @@ function testEcTreeEstimateRejectsNaNK_tc0307(testCase)
 end
 
 function testKcatsFromECTreeSubset_tc0308(testCase)
-    % An explicit empty ecRxns selects no reaction; a reaction named twice
-    % gives one row.
+    % An ecRxns that is given and selects no reaction is an error; a
+    % reaction named twice gives one row.
     [model, adapter] = kcatProject();
     ecs = unique(strtrim(split(strjoin(model.ec.eccodes(~cellfun(@isempty, model.ec.eccodes)), ';'), ';')));
     ecs = ecs(~cellfun(@isempty, ecs));
@@ -130,8 +130,10 @@ function testKcatsFromECTreeSubset_tc0308(testCase)
     verifyGreaterThanOrEqual(testCase, numel(withEc), 2)
     everything = kcatsFromECTree(model, 'measurements', m, 'save', false, 'modelAdapter', adapter);
     verifyEqual(testCase, numel(everything.rxns), numel(withEc))
-    none = kcatsFromECTree(model, 'measurements', m, 'save', false, 'modelAdapter', adapter, 'ecRxns', []);
-    verifyEmpty(testCase, none.rxns)
+    verifyError(testCase, @() kcatsFromECTree(model, 'measurements', m, 'save', false, ...
+        'modelAdapter', adapter, 'ecRxns', []), 'kcatsFromECTree:ecRxns')
+    verifyError(testCase, @() kcatsFromECTree(model, 'measurements', m, 'save', false, ...
+        'modelAdapter', adapter, 'ecRxns', false(numel(model.ec.rxns), 1)), 'kcatsFromECTree:ecRxns')
     twice = kcatsFromECTree(model, 'measurements', m, 'save', false, 'modelAdapter', adapter, ...
         'ecRxns', [withEc(1); withEc(2); withEc(2)]);
     verifyEqual(testCase, twice.rxns, model.ec.rxns(withEc(1:2)))
@@ -205,14 +207,232 @@ function testResolveTunableContextMatchesSourceBeforeDetail_tc0312(testCase)
     verifyEqual(testCase, sigma0log, [0.2; 0.3; 0.4; 0.5])
 end
 
-function [model, adapter, project] = kcatProject()
+function testAssignKcatsTwiceGivesTheFirstModel_tc0900(testCase)
+    % custom.tsv gives R3 a kcat of 10 and nothing else has a kcat, so the
+    % standard kcat is 10, R1 and R1_REV (no GPR) get a row of the standard
+    % enzyme, and the other rows of the model get 10 as well. The ec rows
+    % are those of the conventional model plus these two after each call, in a full and in a light model, and the second call
+    % gives the same ec, S and bounds as the first.
+    for light = [false true]
+        [model, adapter, project] = kcatProject(light);
+        adapter.params.kcat_assignment = struct('isozymes', false, 'standard', true, 'stage', ...
+            struct('action', 'select', 'sources', {{'custom'}}));
+        [baseRxns, enz] = getEcRxnKeys(model);
+        i = find(endsWith(model.ec.rxns, 'R3'));
+        writeLines(fullfile(project, 'data', 'kcats', 'custom.tsv'), {'# source: custom', '# kind: curated', ...
+            sprintf('rxn\tenzymes\tkcat\tsource'), sprintf('%s\t%s\t10\tcustom', baseRxns{i}, enz{i})});
+        evalc('first = assignKcats(model, ''modelAdapter'', adapter, ''writeReport'', false);');
+        evalc('second = assignKcats(first, ''modelAdapter'', adapter, ''writeReport'', false);');
+        verifyEqual(testCase, numel(first.ec.rxns), numel(model.ec.rxns) + 2)
+        verifyEqual(testCase, sum(strcmp(second.ec.enzymes, 'standard')), 1)
+        verifyEqual(testCase, second.ec.rxns, first.ec.rxns)
+        verifyEqual(testCase, second.ec.kcat, first.ec.kcat)
+        verifyEqual(testCase, second.ec.source, first.ec.source)
+        verifyEqual(testCase, second.ec.enzymes, first.ec.enzymes)
+        verifyEqual(testCase, full(second.ec.rxnEnzMat), full(first.ec.rxnEnzMat))
+        verifyEqual(testCase, second.rxns, first.rxns)
+        verifyEqual(testCase, second.mets, first.mets)
+        verifyEqual(testCase, full(second.S), full(first.S))
+        verifyEqual(testCase, second.lb, first.lb)
+        verifyEqual(testCase, second.ub, first.ub)
+    end
+end
+
+function testGetStandardKcatSecondCallDoesNotCountItsOwnRows_tc0901(testCase)
+    % R2_EXP_1 and R2_EXP_2 have kcat 1000 and R3 and R5 have kcat 1. R1,
+    % R2 and the isozymes are in subSystem SubA, R3 and R5 in SubB. With the
+    % threshold 3 SubA has 2 real kcats, so R1 gets the median of all four
+    % kcats, (1 + 1000) / 2 = 500.5. In a second call the standard row of R1
+    % is removed before the kcats are counted: SubA still has 2 and R1 keeps
+    % 500.5 (counted, the row would make 3 and give the median 1000).
+    adapter = ModelAdapterManager.getAdapter(fullfile(findGECKOroot, 'test', 'unit_tests', 'ecTestGEM', 'TestGEMAdapter.m'));
+    ecModel = makeEcModel(getGeckoTestModel(), false, adapter);
+    ecModel = getECfromGEM(ecModel);
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns, 'R2_EXP_1')) = 1000;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns, 'R2_EXP_2')) = 1000;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns, 'R3')) = 1;
+    ecModel.ec.kcat(strcmp(ecModel.ec.rxns, 'R5')) = 1;
+    ecModel.ec.source(:) = {'manual'};
+    ecModel.subSystems = repmat({{''}}, size(ecModel.rxns));
+    ecModel.subSystems(ismember(ecModel.rxns, {'R1', 'R2_EXP_1', 'R2_EXP_2'})) = {{'SubA'}};
+    ecModel.subSystems(ismember(ecModel.rxns, {'R3', 'R5'})) = {{'SubB'}};
+    evalc('first = getStandardKcat(ecModel, ''modelAdapter'', adapter, ''threshold'', 3, ''fillZeroKcat'', false);');
+    evalc('second = getStandardKcat(first, ''modelAdapter'', adapter, ''threshold'', 3, ''fillZeroKcat'', false);');
+    verifyEqual(testCase, first.ec.kcat(strcmp(first.ec.rxns, 'R1')), 500.5)
+    verifyEqual(testCase, second.ec.kcat(strcmp(second.ec.rxns, 'R1')), 500.5)
+    verifyEqual(testCase, second.ec.rxns, first.ec.rxns)
+    verifyEqual(testCase, second.ec.kcat, first.ec.kcat)
+    verifyEqual(testCase, full(second.ec.rxnEnzMat), full(first.ec.rxnEnzMat))
+    verifyEqual(testCase, full(second.S), full(first.S))
+    verifyEqual(testCase, second.lb, first.lb)
+    verifyEqual(testCase, second.ub, first.ub)
+end
+
+function testGetStandardKcatReactionAddedLaterGetsStandardKcat_tc0902(testCase)
+    % NEW1 has a GPR (G4) and no ec row, and is added after the ec rows, so
+    % its position among the reactions with a GPR differs from its position
+    % in model.rxns. The reactions that get the standard enzyme are R1 and
+    % R1_REV (no GPR) and NEW1; R4 is spontaneous, S1 and S2 are exchange reactions,
+    % and the usage_prot_ reactions are not candidates.
+    adapter = ModelAdapterManager.getAdapter(fullfile(findGECKOroot, 'test', 'unit_tests', 'ecTestGEM', 'TestGEMAdapter.m'));
+    ecModel = makeEcModel(getGeckoTestModel(), false, adapter);
+    ecModel = getECfromGEM(ecModel);
+    ecModel.ec.kcat(:) = 10;
+    ecModel.ec.source(:) = {'manual'};
+    toAdd.rxns = {'NEW1'};
+    toAdd.rxnNames = {'NEW1'};
+    toAdd.equations = {'m1[c] => m2[c]'};
+    toAdd.grRules = {'G4'};
+    ecModel = addRxns(ecModel, toAdd, 3);
+    evalc('[ecModel, rxnsMissingGPR] = getStandardKcat(ecModel, ''modelAdapter'', adapter);');
+    verifyEqual(testCase, sort(rxnsMissingGPR), {'NEW1'; 'R1'; 'R1_REV'})
+    verifyTrue(testCase, ismember('NEW1', ecModel.ec.rxns))
+    verifyFalse(testCase, any(startsWith(ecModel.ec.rxns, 'usage_prot_')))
+end
+
+function testCollectKcatsCustomRowsAreCustomWhateverTheLabel_tc0903(testCase)
+    % R3 has the custom kcat 777 labelled brenda and R5 has 55 labelled
+    % Sabio-RK. Both rows are custom kcats and are used.
+    [model, adapter, project] = kcatProject();
+    adapter.params.kcat_assignment = struct('isozymes', false, 'standard', false, 'stage', ...
+        struct('action', 'select', 'sources', {{'custom'}}));
+    [baseRxns, enz] = getEcRxnKeys(model);
+    i3 = find(strcmp(model.ec.rxns, 'R3'));
+    i5 = find(strcmp(model.ec.rxns, 'R5'));
+    writeLines(fullfile(project, 'data', 'kcats', 'custom.tsv'), {'# source: custom', '# kind: curated', ...
+        sprintf('rxn\tenzymes\tkcat\tsource'), sprintf('%s\t%s\t777\tbrenda', baseRxns{i3}, enz{i3}), ...
+        sprintf('%s\t%s\t55\tSabio-RK', baseRxns{i5}, enz{i5})});
+    decisions = collectKcats(model, 'modelAdapter', adapter, 'writeReport', false);
+    verifyEqual(testCase, decisions.kcat([i3 i5]), [777; 55])
+    verifyEqual(testCase, decisions.source([i3 i5]), {'custom'; 'custom'})
+    verifyEqual(testCase, decisions.stage([i3 i5]), {'1'; '1'})
+end
+
+function testCollectKcatsEmptySourceColumnIsCustom_tc0904(testCase)
+    % R3 has the custom kcat 77 and an empty source column: the row is used
+    % and ec.source reads custom.
+    [model, adapter, project] = kcatProject();
+    adapter.params.kcat_assignment = struct('isozymes', false, 'standard', false, 'stage', ...
+        struct('action', 'select', 'sources', {{'custom'}}));
+    [baseRxns, enz] = getEcRxnKeys(model);
+    i = find(strcmp(model.ec.rxns, 'R3'));
+    writeLines(fullfile(project, 'data', 'kcats', 'custom.tsv'), {'# source: custom', '# kind: curated', ...
+        sprintf('rxn\tenzymes\tkcat\tsource'), sprintf('%s\t%s\t77\t', baseRxns{i}, enz{i})});
+    decisions = collectKcats(model, 'modelAdapter', adapter, 'writeReport', false);
+    verifyEqual(testCase, decisions.kcat(i), 77)
+    verifyEqual(testCase, decisions.source{i}, 'custom')
+end
+
+function testRemoveStandardKcatLightModelClearsPoolCoefficients_tc0905(testCase)
+    % In a light model R3 has the kcat 10 and the standard kcat gives R1 and
+    % the other reactions without a kcat the standard kcat. After
+    % removeStandardKcat only R3 has a prot_pool coefficient, -MW / (10 * 3600)
+    % with the MW of P4 in g/mmol, and R1, which has no ec row, has none.
+    [model, adapter] = kcatProject(true);
+    model.ec.kcat(endsWith(model.ec.rxns, 'R3')) = 10;
+    model.ec.source(:) = {'manual'};
+    evalc('model = getStandardKcat(model, ''modelAdapter'', adapter);');
+    model = applyKcatConstraints(model);
+    model = removeStandardKcat(model);
+    pool = strcmp(model.mets, 'prot_pool');
+    withPool = model.rxns(full(model.S(pool, :)) ~= 0);
+    withPool = withPool(~startsWith(withPool, 'prot_pool'));
+    verifyEqual(testCase, withPool, {'R3'})
+    mw = model.ec.mw(strcmp(model.ec.enzymes, 'P4'));
+    verifyEqual(testCase, full(model.S(pool, strcmp(model.rxns, 'R3'))), -mw / (10 * 3600), 'AbsTol', 1e-12)
+end
+
+function testAssignKcatValuesIgnoresNaN_tc0906(testCase)
+    % The kcats of R3 are NaN, 4 and 6. NaN is no kcat: the mean is
+    % (4 + 6) / 2 = 5 and the maximum is 6. A current NaN kcat counts as
+    % not assigned for overwrite false and ifHigher.
+    [model, ~] = kcatProject();
+    i = find(strcmp(model.ec.rxns, 'R3'));
+    kcatList = struct('source', 'x', 'rxns', {{'R3'; 'R3'; 'R3'}}, 'kcats', [NaN; 4; 6]);
+    verifyEqual(testCase, assignKcatValues(model, kcatList, 'criteria', 'mean').ec.kcat(i), 5)
+    verifyEqual(testCase, assignKcatValues(model, kcatList, 'criteria', 'max').ec.kcat(i), 6)
+    model.ec.kcat(i) = NaN;
+    verifyEqual(testCase, assignKcatValues(model, kcatList, 'overwrite', 'false').ec.kcat(i), 6)
+    verifyEqual(testCase, assignKcatValues(model, kcatList, 'overwrite', 'ifHigher').ec.kcat(i), 6)
+end
+
+function testKcatAssignmentConfigRejectsBareDatabaseTokens_tc0907(testCase)
+    % brenda, sabio_rk and an unknown database_ tier select no row of a
+    % select stage; database_top is a tier.
+    config = @(sources) kcatAssignmentConfig(struct('kcat_assignment', ...
+        struct('stage', struct('action', 'select', 'sources', {sources}))));
+    verifyError(testCase, @() config({'custom', 'brenda'}), 'kcatAssignment:config')
+    verifyError(testCase, @() config({'sabio_rk'}), 'kcatAssignment:config')
+    verifyError(testCase, @() config({'database_best'}), 'kcatAssignment:config')
+    c = config({'custom', 'database_exact', 'database_top', 'database_bottom', 'ec_tree'});
+    verifyEqual(testCase, c.stages.files, {'custom', 'database_exact', 'database_top', 'database_bottom', 'ec_tree'})
+end
+
+function testCollectKcatsWithoutKcatSourceFilesRaisesError_tc0908(testCase)
+    % The stage names dlkcat, which has no file in data/kcats: no reaction
+    % has a kcat, so there is no standard kcat. The error names the folder.
+    [model, adapter, project] = kcatProject();
+    adapter.params.kcat_assignment = struct('isozymes', false, 'standard', true, 'stage', ...
+        struct('action', 'select', 'sources', {{'dlkcat'}}));
+    try
+        evalc('collectKcats(model, ''modelAdapter'', adapter, ''writeReport'', false);');
+        error('collectKcats should have raised an error')
+    catch err
+        verifyEqual(testCase, err.identifier, 'collectKcats:noKcat')
+        verifyTrue(testCase, contains(err.message, fullfile(project, 'data', 'kcats')))
+    end
+    adapter.params.kcat_assignment.standard = false;
+    evalc('decisions = collectKcats(model, ''modelAdapter'', adapter, ''writeReport'', false);');
+    verifyTrue(testCase, all(decisions.kcat == 0))
+end
+
+function testReviewKcatAssignmentLightIsozymesAreOneReaction_tc0909(testCase)
+    % 001_R2 and 002_R2 are the isozymes of one reaction: the kcat 5 is
+    % used for 1 reaction, which is below repeatMin 2, so there is no finding.
+    % The full model ids give the same result.
+    fullIds = reviewKcatAssignment({'R2_EXP_1'; 'R2_EXP_2'}, [5; 5], {'custom'; 'custom'}, {'1.1.1.1'; '1.1.1.1'}, 'repeatMin', 2);
+    light = reviewKcatAssignment({'001_R2'; '002_R2'}, [5; 5], {'custom'; 'custom'}, {'1.1.1.1'; '1.1.1.1'}, 'repeatMin', 2);
+    verifyEqual(testCase, height(fullIds), 0)
+    verifyEqual(testCase, height(light), 0)
+end
+
+function testApplyKcatConstraintsUnknownReactionFullModel_tc0910(testCase)
+    % An identifier that is not in model.ec.rxns raises an error in a full
+    % model, as in a light model.
+    [model, ~] = kcatProject();
+    model.ec.kcat(:) = 10;
+    verifyError(testCase, @() applyKcatConstraints(model, {'R3', 'NOPE'}), 'applyKcatConstraints:unknownReaction')
+    model = applyKcatConstraints(model, {'R3'});
+    verifyTrue(testCase, any(model.S(:, strcmp(model.rxns, 'R3')) ~= 0))
+end
+
+function testCollectKcatsSourceNameThatIsNoFieldName_tc0911(testCase)
+    % The source my-src is a file name that saveKcatSource accepts and no
+    % valid field name: R3 gets its kcat 10, and report.sources has the
+    % field my_src.
+    [model, adapter, project] = kcatProject();
+    adapter.params.kcat_assignment = struct('isozymes', false, 'standard', false, 'stage', ...
+        struct('action', 'select', 'sources', {{'my-src'}}));
+    [baseRxns, enz] = getEcRxnKeys(model);
+    i = find(strcmp(model.ec.rxns, 'R3'));
+    writeLines(fullfile(project, 'data', 'kcats', 'my-src.tsv'), {'# source: my-src', ...
+        sprintf('rxn\tenzymes\tkcat\tsource'), sprintf('%s\t%s\t10\tmy-src', baseRxns{i}, enz{i})});
+    [decisions, report] = collectKcats(model, 'modelAdapter', adapter, 'writeReport', false);
+    verifyEqual(testCase, decisions.kcat(i), 10)
+    verifyTrue(testCase, isfield(report.sources, 'my_src'))
+end
+
+function [model, adapter, project] = kcatProject(light)
+    if nargin < 1
+        light = false;
+    end
     adapter = ModelAdapterManager.getAdapter(fullfile(findGECKOroot, 'test', 'unit_tests', 'ecTestGEM', 'TestGEMAdapter.m'));
     project = tempname;
     copyfile(fullfile(adapter.params.path, 'data'), fullfile(project, 'data'));
     delete(fullfile(project, 'data', 'customKcats.tsv'));
     mkdir(fullfile(project, 'data', 'kcats'));
     adapter.params.path = project;
-    model = makeEcModel(getGeckoTestModel(), false, adapter);
+    model = makeEcModel(getGeckoTestModel(), light, adapter);
     model = getECfromGEM(model);
 end
 

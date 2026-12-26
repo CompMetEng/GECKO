@@ -5,7 +5,8 @@ function downloadKEGG(keggID, filePath, keggGeneID)
 % writes the result to a CSV file. Used by loadDatabases when its
 % expected kegg.tsv is missing; can also be called directly to refresh
 % one organism's KEGG snapshot without re-running loadDatabases for
-% everything else.
+% everything else. Genes that KEGG does not return (withdrawn or obsolete
+% gene ids) are left out, with the warning downloadKEGG:missingGenes.
 %
 % Parameters
 % ----------
@@ -49,7 +50,8 @@ gene_id   = regexpi(gene_list,['(?<=' keggID ':)\S+'],'match');
 % Retrieve information for every gene in the list, 10 genes per query
 genesPerQuery = 10;
 queries = ceil(numel(gene_id)/genesPerQuery);
-keggData  = cell(numel(gene_id),1);
+keggData  = cell(0,1);
+missingGenes = 0;
 PB = progressReport(queries, ['Downloading KEGG data for organism code ' keggID]);
 for i = 1:queries
     PB.count;
@@ -81,11 +83,18 @@ for i = 1:queries
             pause(min(2^attempt,30)) % Wait 2, 4, 8 and 16 seconds before retrying
         end
     end
+    % KEGG leaves out the entries of withdrawn or obsolete gene ids. The
+    % entries that came back are kept; each one names its own gene in its
+    % ENTRY line, so no position in the query is needed.
     outSplit = strsplit(out,['///' 10]); %10 is new line character
-    if numel(outSplit) < lastIdx-firstIdx+2
-        error('KEGG returns less genes per query') %Reduce genesPerQuery
-    end
-    keggData(firstIdx:lastIdx) = outSplit(1:end-1);
+    outSplit = outSplit(~cellfun(@(x) isempty(strtrim(x)),outSplit));
+    outSplit = outSplit(1:min(numel(outSplit),lastIdx-firstIdx+1));
+    missingGenes = missingGenes + (lastIdx-firstIdx+1) - numel(outSplit);
+    keggData = [keggData; outSplit(:)];
+end
+if missingGenes > 0
+    warning('downloadKEGG:missingGenes', ['KEGG did not return %d of %d requested genes ' ...
+        '(withdrawn or obsolete gene ids); they are left out.'], missingGenes, numel(gene_id))
 end
 
 %% Parsing of info to keggDB format

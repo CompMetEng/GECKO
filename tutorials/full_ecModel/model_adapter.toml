@@ -97,6 +97,7 @@ preset = "brenda_ec_tree"
 method = "KinForm-H"
 
 # Read by GECKO only. During kcat tuning, anaerobic conditions are set by
-# anaerobicModel_GECKO in the code folder, which GECKO adds to the path.
+# anaerobicModel_GECKO in the code folder, which GECKO adds to the path. It
+# applies data/conditions/anaerobic.yml.
 [matlab]
 make_model_anaerobic = "anaerobicModel_GECKO"

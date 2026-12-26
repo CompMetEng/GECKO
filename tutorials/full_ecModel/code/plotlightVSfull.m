@@ -67,6 +67,7 @@ fprintf('Growth rate that is reached: %.4f vs %.4f\n', solFull.f , solLight.f)
 solF(abs(solF)<1e-8) = 0;
 solL(abs(solL)<1e-8) = 0;
 
+figure
 scatter(abs(solF),abs(solL))
 xlabel('Full ecModel')
 ylabel('Light ecModel')

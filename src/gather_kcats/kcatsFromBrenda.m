@@ -78,11 +78,11 @@ kcatList = fuzzyKcatMatching(model, 'ecRxns', p.ecRxns, 'modelAdapter', modelAda
 if p.save
     parameters = struct('aggregation', aggregation, 'force_wildcard_level', p.forceWClvl);
     if isSubset(p.ecRxns)
-        parameters.ec_rxns = numel(kcatList.rxns);
+        parameters.ec_rxns = countRxns(p.ecRxns);
     end
     saveKcatSource(model, kcatList, p.saveAs, 'modelAdapter', modelAdapter, ...
         'generator', 'kcatsFromBrenda', 'parameters', parameters, ...
-        'data', brendaRelease(modelAdapter));
+        'data', brendaRelease(modelAdapter), 'inputs', kcatSourceInputs(model, {'ec'}));
     fprintf('BRENDA kcats for %d reactions written to %s\n', sum(kcatList.kcats > 0), file);
 end
 end

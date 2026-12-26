@@ -18,9 +18,10 @@ function usageReport = reportEnzymeUsage(ecModel, usageData, varargin)
 %     high usage (default 0.9, i.e. more than 90% capacity usage).
 % topAbsUsage : double
 %     how many top enzymes by absolute usage to list (default 10). Use 0
-%     or Inf to list all enzymes instead. Enzymes whose reactions carry no
-%     flux are never listed here, as they do not contribute to the
-%     solution. A negative value raises reportEnzymeUsage:invalidTopAbsUsage.
+%     or Inf to list all enzymes instead. Enzymes with no reaction that
+%     draws more than 1e-7 mg/gDCW from them are never listed here, as they
+%     do not contribute to the solution. A negative value raises
+%     reportEnzymeUsage:invalidTopAbsUsage.
 %
 % Returns
 % -------
@@ -91,7 +92,13 @@ for i=1:numel(enzIdx)
     [rxns, kcat, idx, rxnNames, grRules] = getReactionsFromEnzyme(ecModel,ecModel.ec.enzymes(enzIdx(i)));
     % See if all reactions carried flux
     [~,rIdx] = ismember(rxns,ecModel.rxns);
-    carriedFlux = usageData.fluxes(rIdx) > 1e-7;
+    rxnUsage = reactionUsage(ecModel, usageData, highEnzyme{i}, rIdx);
+    carriedFlux = rxnUsage > 1e-7;
+    if ~any(carriedFlux)
+        % An enzyme at its cap with a usage below the threshold: list the
+        % reactions that draw more than 0.1 % of the largest draw
+        carriedFlux = rxnUsage > 1e-3 * max([rxnUsage(:); 0]);
+    end
     if isscalar(find(carriedFlux))
         highUsage.protID(end+1,1)      = highEnzyme(i);
         highUsage.geneID(end+1,1)      = geneIDs(i);
@@ -158,7 +165,7 @@ for i=1:numel(topEnzyme)
     [rxns, kcat, idx, rxnNames, grRules] = getReactionsFromEnzyme(ecModel,topEnzyme{i});
     % See if all reactions carried flux
     [~,rIdx] = ismember(rxns,ecModel.rxns);
-    carriedFlux = usageData.fluxes(rIdx) > 1e-7;
+    carriedFlux = reactionUsage(ecModel, usageData, topEnzyme{i}, rIdx) > 1e-7;
     if ~any(carriedFlux)
         % None of this enzyme's reactions carry flux -- skip it rather than
         % padding the table with a placeholder row for an enzyme that is not
@@ -211,4 +218,12 @@ if isfield(usageData, 'demandRatio')
     usageReport.demandRatio       = usageData.demandRatio;
     usageReport.demandRatioActive = usageData.demandRatioActive;
 end
+end
+
+function use = reactionUsage(ecModel, usageData, protID, rIdx)
+% Usage (mg/gDCW) that the flux of each reaction draws from an enzyme. A
+% reaction carries flux for the enzyme when this usage is above 1e-7, the
+% threshold that getEnzymeUsage applies to the usage of an enzyme.
+[~, metIdx] = ismember(strcat('prot_', protID), ecModel.mets);
+use = full(-ecModel.S(metIdx, rIdx))' .* usageData.fluxes(rIdx);
 end

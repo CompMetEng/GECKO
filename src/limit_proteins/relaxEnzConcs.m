@@ -20,7 +20,8 @@ function [model, flexEnz] = relaxEnzConcs(model, varargin)
 % ----------
 % model : struct
 %     a full ecModel with model.ec.concs filled and the concentrations
-%     applied as upper bounds (fillEnzConcs and constrainEnzConcs).
+%     applied as upper bounds (fillEnzConcs and constrainEnzConcs). A light
+%     ecModel, which has no usage reactions, raises relaxEnzConcs:geckoLight.
 %
 % Name-Value Arguments
 % --------------------
@@ -68,9 +69,14 @@ function [model, flexEnz] = relaxEnzConcs(model, varargin)
 % -----
 % The error relaxEnzConcs:noMeasured is raised when no enzyme has a
 % concentration, relaxEnzConcs:infeasible when no relaxation of the
-% measured enzymes and the protein pool reaches expGrowth (the growth rate
-% is then not limited by protein), and relaxEnzConcs:arguments for an
-% unknown weight. A fold of at most 1e-9 counts as no relaxation. geckopy
+% measured enzymes and the protein pool reaches expGrowth, and
+% relaxEnzConcs:arguments for an unknown weight. The message of
+% relaxEnzConcs:infeasible tests the usage upper bounds of all enzymes and
+% the protein pool exchange raised to 1000 together. When that reaches
+% expGrowth, the message lists the enzymes without a concentration whose
+% upper bound is below 1000, which limit growth; otherwise it states the
+% maximum growth rate, which protein does not limit. A fold of at most 1e-9
+% counts as no relaxation. geckopy
 % has the same function (relax_enz_concs).
 %
 % Examples
@@ -116,6 +122,10 @@ if isempty(expGrowth) || isempty(bioRxn)
     if isempty(bioRxn)
         bioRxn = params.bioRxn;
     end
+end
+if isfield(model.ec, 'geckoLight') && model.ec.geckoLight
+    error('relaxEnzConcs:geckoLight', ...
+        'relaxEnzConcs requires a full ecModel: a light ecModel has no usage_prot_<id> reactions.')
 end
 bioIdx  = getIndexes(model, bioRxn, 'rxns');
 poolIdx = find(strcmp(model.rxns, 'prot_pool_exchange'));
@@ -164,11 +174,11 @@ end
 % usage - scale * x <= base, and pool - poolCap * xPool <= poolCap
 nRxns = numel(model.rxns);
 nMets = numel(model.mets);
-poolCap = model.ub(poolIdx);
+poolCap = min(model.ub(poolIdx), 1000);
 lp = model;
 lp.ub(usageIdx) = 1000;
 lp.ub(poolIdx) = 1000;
-lp.lb(bioIdx) = expGrowth;
+lp.lb(bioIdx) = max(model.lb(bioIdx), expGrowth);
 lp.ub(bioIdx) = max(model.ub(bioIdx), expGrowth);
 foldCols = nRxns + (1:nUnits)';
 poolCol = nRxns + nUnits + 1;
@@ -197,8 +207,7 @@ end
 
 sol = solveLP(lp);
 if sol.stat ~= 1
-    error('relaxEnzConcs:infeasible', ['No relaxation of the measured enzymes or the protein ' ...
-        'pool reaches growth %g; the target is not limited by protein.'], expGrowth)
+    error('relaxEnzConcs:infeasible', '%s', explainInfeasible(model, bioIdx, poolIdx, expGrowth))
 end
 
 folds = sol.x(foldCols);
@@ -229,4 +238,41 @@ flexEnz.oldConcs   = flexEnz.oldConcs(order);
 flexEnz.flexConcs  = flexEnz.flexConcs(order);
 flexEnz.ratioIncr  = flexEnz.ratioIncr(order);
 flexEnz.frequence  = flexEnz.frequence(order);
+end
+
+function msg = explainInfeasible(model, bioIdx, poolIdx, expGrowth)
+% Message for a target that no relaxation of the measured enzymes and the
+% pool reaches: the maximum growth rate with the usage upper bounds of all
+% enzymes and the pool exchange at 1000 shows whether protein limits it.
+usageIdx = find(startsWith(model.rxns, 'usage_prot_'));
+test = model;
+test.ub(usageIdx) = max(test.ub(usageIdx), 1000);
+test.ub(poolIdx) = max(test.ub(poolIdx), 1000);
+test.ub(bioIdx) = max(test.ub(bioIdx), expGrowth);
+test.lb(bioIdx) = 0;
+test.c(:) = 0;
+test.c(bioIdx) = 1;
+sol = solveLP(test);
+head = sprintf(['No relaxation of the measured enzymes or the protein pool reaches growth %g'], expGrowth);
+if sol.stat == 1 && sol.f >= expGrowth * (1 - 1e-6)
+    measuredUsage = strcat('usage_prot_', model.ec.enzymes(isfinite(model.ec.concs(:))));
+    others = model.rxns(usageIdx(~ismember(model.rxns(usageIdx), measuredUsage) & model.ub(usageIdx) < 1000));
+    others = strrep(others, 'usage_prot_', '');
+    listed = strjoin(others(1:min(10, end))', ', ');
+    if numel(others) > 10
+        listed = sprintf('%s and %d more', listed, numel(others) - 10);
+    end
+    msg = sprintf(['%s. Raising the usage upper bounds of all enzymes and the protein pool ' ...
+        'exchange to 1000 reaches it, so the upper bounds of enzymes without a measured ' ...
+        'concentration limit growth. Those below 1000 are: %s.'], head, listed);
+else
+    if sol.stat == 1
+        reached = sprintf('the maximum growth rate is %g', sol.f);
+    else
+        reached = 'the model has no optimal solution';
+    end
+    msg = sprintf(['%s. Raising the usage upper bounds of all enzymes and the protein pool ' ...
+        'exchange to 1000 does not reach it either (%s); the target is not limited by protein.'], ...
+        head, reached);
+end
 end

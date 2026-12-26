@@ -30,7 +30,9 @@ function model = constrainEnzConcs(model, varargin)
 % Notes
 % -----
 % A negative concentration in model.ec.concs is contradictory data and
-% raises the error constrainEnzConcs:negativeConcentration. To populate model.ec.concs you should run fillEnzConcs.
+% raises the error constrainEnzConcs:negativeConcentration. A light ecModel has
+% no usage reactions and raises constrainEnzConcs:geckoLight. To populate
+% model.ec.concs you should run fillEnzConcs.
 %
 % A NaN entry means that the enzyme was not measured, and its usage draws
 % from the protein pool. An entry of 0 means that the enzyme was measured as
@@ -61,6 +63,11 @@ if isempty(p.restrictTo) && isnumeric(p.restrictTo)
     selected = true(numel(model.ec.enzymes), 1);
 else
     selected = ismember(model.ec.enzymes, cellstr(p.restrictTo));
+end
+
+if isfield(model.ec, 'geckoLight') && model.ec.geckoLight
+    error('constrainEnzConcs:geckoLight', ...
+        'constrainEnzConcs requires a full ecModel: a light ecModel has no usage_prot_<id> reactions.')
 end
 
 %Get indices of usage reactions 

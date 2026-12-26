@@ -214,11 +214,11 @@ end
 % For each reaction keep all rows of its best (lowest-rank) tier.
 keep = false(N,1);
 validRank = ~isnan(rankPerRow);
-uRxns = unique(rxns(validRank));
-for k = 1:numel(uRxns)
-    ri = find(strcmp(rxns, uRxns{k}) & validRank);
-    minR = min(rankPerRow(ri));
-    keep(ri(rankPerRow(ri) == minR)) = true;
+if any(validRank)
+    [~,~,group] = unique(rxns(validRank));
+    ranks = rankPerRow(validRank);
+    best = accumarray(group(:), ranks, [], @min);
+    keep(validRank) = ranks == best(group(:));
 end
 
 mergedKcatList             = struct();

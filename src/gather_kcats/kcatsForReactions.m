@@ -115,7 +115,7 @@ if isempty(okp) || islogical(okp) || isnumeric(okp)
         methods = {};
     else
         config = kcatAssignmentConfig(params);
-        methods = config.okpMethods(1);
+        methods = config.okpMethod(1);
     end
 elseif (ischar(okp) || isstring(okp)) && strcmpi(okp, 'all')
     methods = known;

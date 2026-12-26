@@ -7,12 +7,22 @@ function report = updateKcatSources(model, varargin)
 %
 % - a file is outdated when its header records other settings than
 %   [kcat_sources.<name>] asks for (presets set these for brenda and
-%   ec_tree), or, for brenda and ec_tree, another BRENDA release than the
-%   BRENDA files in use;
+%   ec_tree), other EC numbers, enzymes, sequences or SMILES than the model
+%   has (as far as the header records the data the file was computed from;
+%   a file without that record is not compared), when it was gathered for
+%   some of the reactions only (ecRxns), or, for brenda, ec_tree and
+%   homologs, when it was made from another BRENDA release than the BRENDA
+%   files in use;
 % - brenda and ec_tree are made again; dlkcat reads data/DLKcat.tsv if it
 %   exists and otherwise predicts with the DLKcat method of
 %   OpenKineticsPredictor (see kcatsFromDLKcat); okp_<method> and dlkcat
-%   submit or fetch a job, and report it as pending while the job runs;
+%   submit or fetch a job, and report it as pending while the job runs. The
+%   file of a job that was submitted for other enzymes, sequences or SMILES
+%   stays outdated, and the note gives the call that submits a new job; no
+%   new job is submitted for a method that has one, as a key has a daily
+%   quota. A dlkcat or okp_<method> file that was gathered for some of the
+%   reactions only is reported as outdated with that call in the note and is
+%   not gathered again, because gathering it reads the same prediction;
 % - custom.tsv and other files it cannot gather are left as they are.
 %
 % Requirements are checked first: an OpenKineticsPredictor API key for
@@ -94,16 +104,16 @@ for k = 1:numel(names)
     if isfield(config.sources, name)
         wanted = config.sources.(name);
     end
-    [status{k}, note{k}] = check(name, file, wanted);
-    if any(strcmp(status{k}, {'missing','outdated'})) && ~p.dryRun
+    [status{k}, note{k}, gatherable] = check(name, file, wanted);
+    if any(strcmp(status{k}, {'missing','outdated'})) && gatherable && ~p.dryRun
         [status{k}, note{k}] = gather(model, name, wanted, modelAdapter);
     end
 end
 report = table(names(:), status, note, 'VariableNames', {'source','status','note'});
 disp(report)
 
-    function [st, nt] = check(name, file, wanted)
-        st = 'current'; nt = '';
+    function [st, nt, gatherable] = check(name, file, wanted)
+        st = 'current'; nt = ''; gatherable = true;
         if strcmp(name, 'custom')
             st = 'skipped'; nt = 'curated by hand';
             return
@@ -127,6 +137,30 @@ disp(report)
                 nt = sprintf('%s differs from model_adapter.toml', f{i});
                 return
             end
+        end
+        nt = subsetNote(model, recorded);
+        if ~isempty(nt)
+            st = 'outdated';
+            if strcmp(name, 'dlkcat') || startsWith(name, 'okp_')
+                % Gathering reads the prediction of the same job again.
+                nt = subsetAdvice(name, nt);
+                gatherable = false;
+            end
+            return
+        end
+        if isfield(meta, 'inputs') && ~isempty(meta.inputs)
+            % What the file was computed from, as far as it records it
+            recordedInputs = jsondecode(meta.inputs);
+            changed = changedInput(model, recordedInputs);
+            if ~isempty(changed)
+                st = 'outdated';
+                nt = sprintf('%s of the model differ from those of the file', changed);
+                return
+            end
+        elseif startsWith(name, 'okp_')
+            nt = 'no record of its inputs; a new job (''resubmit'', true) records them';
+        elseif ~strcmp(name, 'dlkcat')
+            nt = 'no record of its inputs; delete the file to gather it again';
         end
         if any(strcmp(name, {'brenda','ec_tree','homologs'}))
             release = brendaRelease(modelAdapter, name);
@@ -163,6 +197,8 @@ try
         [~, done] = kcatsFromDLKcat(model, 'modelAdapter', modelAdapter);
         if ~done
             st = 'pending'; nt = 'OKP job for DLKcat still running; call again later';
+        else
+            [st, nt] = gatheredOkp(model, name, 'DLKcat', modelAdapter);
         end
     else % okp_<method>
         method = okpMethod(name);
@@ -170,10 +206,77 @@ try
         [~, done] = kcatsFromOKP(model, 'method', method, 'saveAs', name, 'modelAdapter', modelAdapter);
         if ~done
             st = 'pending'; nt = sprintf('OKP job for %s still running; call again later', method);
+        else
+            [st, nt] = gatheredOkp(model, name, method, modelAdapter);
         end
     end
 catch err
     st = 'failed'; nt = err.message;
+end
+end
+
+function [st, nt] = gatheredOkp(model, name, method, modelAdapter)
+% Status of a file made from an OKP job: outdated when the model has changed
+% since the job was submitted.
+st = 'gathered'; nt = '';
+meta = readHeaderLines(fullfile(modelAdapter.params.path, 'data', 'kcats', [name '.tsv']));
+if isfield(meta, 'parameters') && ~isempty(meta.parameters)
+    nt = subsetNote(model, jsondecode(meta.parameters));
+end
+if ~isempty(nt)
+    st = 'outdated';
+    nt = subsetAdvice(name, nt);
+    return
+end
+if isfield(meta, 'inputs') && ~isempty(meta.inputs)
+    changed = changedInput(model, jsondecode(meta.inputs));
+    if ~isempty(changed)
+        st = 'outdated';
+        nt = sprintf(['%s of the model differ from those of the OKP job; submit a new job with ' ...
+            'kcatsFromOKP(model, ''method'', ''%s'', ''saveAs'', ''%s'', ''resubmit'', true)'], ...
+            changed, method, name);
+    end
+end
+end
+
+function deleteIfExists(file)
+if isfile(file)
+    delete(file)
+end
+end
+
+function nt = subsetAdvice(name, nt)
+% The subset note of a file of a job, with the call that gathers it for all
+% reactions.
+if strcmp(name, 'dlkcat')
+    nt = sprintf(['%s; run DLKcat for all reactions and write data/DLKcat.tsv again, or ' ...
+        'submit a new job with kcatsFromOKP(model, ''method'', ''DLKcat'', ''saveAs'', ''dlkcat'', ''resubmit'', true)'], nt);
+else
+    nt = sprintf(['%s; submit a new job with kcatsFromOKP(model, ''method'', ''%s'', ' ...
+        '''saveAs'', ''%s'', ''resubmit'', true)'], nt, okpMethod(name), name);
+end
+end
+
+function nt = subsetNote(model, parameters)
+% Says so when a file was gathered for some of the reactions only.
+nt = '';
+if isfield(parameters, 'ec_rxns') && parameters.ec_rxns < numel(model.ec.rxns)
+    nt = sprintf('gathered for %d of the %d reactions', parameters.ec_rxns, numel(model.ec.rxns));
+end
+end
+
+function changed = changedInput(model, recorded)
+% The first kind of recorded input that differs from the model, as the notes
+% name it; empty when none does.
+labels = struct('ec', 'EC numbers', 'enzymes', 'enzymes', 'sequences', 'sequences', 'smiles', 'SMILES');
+keys = intersect(fieldnames(recorded), fieldnames(labels), 'stable');
+current = kcatSourceInputs(model, keys);
+changed = '';
+for i = 1:numel(keys)
+    if ~strcmp(recorded.(keys{i}), current.(keys{i}))
+        changed = labels.(keys{i});
+        return
+    end
 end
 end
 
@@ -208,13 +311,30 @@ function release = brendaRelease(modelAdapter, name)
 % The release line of the BRENDA file a source is made from.
 release = '';
 files = struct('brenda', 'kcat.tsv', 'ec_tree', 'measurements.tsv', 'homologs', 'measurements.tsv');
-fid = fopen(fullfile(modelAdapter.getBrendaDBFolder(), files.(name)), 'r');
+file = fullfile(modelAdapter.getBrendaDBFolder(), files.(name));
+line = '';
+if ~strcmp(name, 'brenda') && isfile([file '.xz'])
+    % loadBrendaMeasurements reads the .xz file when both exist
+    tempFile = [tempname() '.tsv'];
+    cleanup = onCleanup(@() deleteIfExists(tempFile)); %#ok<NASGU>
+    [status, output] = system(sprintf('xz -dc "%s.xz" > "%s"', file, tempFile));
+    if status ~= 0
+        warning('updateKcatSources:xz', ['Could not read the BRENDA release of %s.xz with the xz ' ...
+            'command, so the release of the file is not compared: %s'], file, strtrim(output))
+        return
+    end
+    file = tempFile;
+end
+fid = fopen(file, 'r');
 if fid < 0
     return
 end
 line = fgetl(fid);
 fclose(fid);
-tok = regexp(line, '^#\s*(BRENDA release [^ ]+)', 'tokens', 'once');
+if ~ischar(line) % empty file
+    line = '';
+end
+tok = regexp(line, '^#\s*(BRENDA release \S+)', 'tokens', 'once');
 if ~isempty(tok)
     release = tok{1};
 end

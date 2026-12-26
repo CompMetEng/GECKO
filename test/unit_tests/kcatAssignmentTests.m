@@ -129,6 +129,63 @@ function testGeckoMedianPreset_tc0083(testCase)
     verifyEqual(testCase, B.S, A.S)
 end
 
+function testRowWithoutEnzymeGetsStandardPseudoenzyme_tc1077(testCase)
+    % A reaction whose genes are all missing from uniprot.tsv and kegg.tsv has
+    % a row in model.ec without an enzyme. It gets the standard pseudoenzyme,
+    % and keeps one row.
+    [model, adapter] = projectWithUnmappedGene('R3');
+    ec = makeEcModel(model, false, adapter);
+    ec = getECfromGEM(ec);
+    ec.ec.kcat(:) = 10;
+    ec.ec.kcat(strcmp(ec.ec.rxns, 'R3')) = 0;
+    verifyEqual(testCase, sum(strcmp(ec.ec.rxns, 'R3')), 1)
+    verifyEqual(testCase, full(sum(ec.ec.rxnEnzMat(strcmp(ec.ec.rxns, 'R3'),:) ~= 0)), 0)
+
+    std = getStandardKcat(ec, 'modelAdapter', adapter);
+    row = find(strcmp(std.ec.rxns, 'R3'));
+    verifyEqual(testCase, numel(row), 1)
+    enzymes = std.ec.enzymes(full(std.ec.rxnEnzMat(row,:)) ~= 0);
+    verifyEqual(testCase, enzymes, {'standard'})
+    verifyEqual(testCase, std.ec.kcat(row), 10)
+
+    con = applyKcatConstraints(std);
+    prot = con.mets(startsWith(con.mets, 'prot_') & full(con.S(:,strcmp(con.rxns, 'R3'))) ~= 0);
+    verifyEqual(testCase, prot, {'prot_standard'})
+end
+
+function testRowWithoutEnzymeOfASpontaneousReactionKeepsItsSource_tc1078(testCase)
+    % R4 is spontaneous in the test adapter, so it stays without the standard
+    % pseudoenzyme. Its row without an enzyme keeps its kcat and its source,
+    % because no kcat constrains it.
+    [model, adapter] = projectWithUnmappedGene('R4');
+    ec = makeEcModel(model, false, adapter);
+    ec = getECfromGEM(ec);
+    ec.ec.kcat(:) = 10;
+    ec.ec.kcat(strcmp(ec.ec.rxns, 'R4')) = 0;
+
+    std = getStandardKcat(ec, 'modelAdapter', adapter);
+    row = find(strcmp(std.ec.rxns, 'R4'));
+    verifyEqual(testCase, numel(row), 1)
+    verifyEqual(testCase, full(sum(std.ec.rxnEnzMat(row,:) ~= 0)), 0)
+    verifyEqual(testCase, std.ec.kcat(row), 0)
+    verifyEqual(testCase, std.ec.source{row}, '')
+end
+
+function [model, adapter] = projectWithUnmappedGene(rxnId)
+% The test model with the gene rule of one reaction replaced by a gene that
+% uniprot.tsv and kegg.tsv do not hold.
+geckoPath = findGECKOroot;
+adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));
+project = tempname;
+copyfile(fullfile(adapter.params.path, 'data'), fullfile(project, 'data'));
+adapter.params.path = project;
+model = getGeckoTestModel();
+model = addGenesRaven(model, struct('genes', {{'G6'}}));
+model.grRules{strcmp(model.rxns, rxnId)} = 'G6';
+model.rxnGeneMat(strcmp(model.rxns, rxnId), :) = 0;
+model.rxnGeneMat(strcmp(model.rxns, rxnId), strcmp(model.genes, 'G6')) = 1;
+end
+
 function [base, adapter, project] = buildProject()
     geckoPath = findGECKOroot;
     adapter = ModelAdapterManager.getAdapter(fullfile(geckoPath,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));

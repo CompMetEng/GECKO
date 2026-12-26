@@ -64,7 +64,11 @@ elseif ~isfile(file)
 end
 fid = fopen(file, 'r', 'n', 'UTF-8');
 first = fgetl(fid);
-header = strsplit(fgetl(fid), '\t');
+if startsWith(first, '#')
+    header = headerColumns(fgetl(fid));
+else % no release line
+    header = headerColumns(first);
+end
 data = textscan(fid, repmat('%s', 1, numel(header)), 'Delimiter', '\t', 'Whitespace', '', ...
     'ReturnOnError', false);
 fclose(fid);
@@ -82,11 +86,17 @@ for f = fieldnames(measurements)'
 end
 measurements.ec = strtrim(measurements.ec);
 measurements.log10kcat = log10(measurements.kcat);
-tok = regexp(first, '^#\s*(BRENDA release [^ ]+)', 'tokens', 'once');
+tok = regexp(first, '^#\s*(BRENDA release \S+)', 'tokens', 'once');
 measurements.release = '';
 if ~isempty(tok)
     measurements.release = tok{1};
 end
+end
+
+function header = headerColumns(line)
+% The column names of a header line, without the carriage return of a file
+% written on Windows.
+header = strsplit(strip(char(line), 'right', sprintf('\r')), sprintf('\t'));
 end
 
 function deleteIfExists(file)

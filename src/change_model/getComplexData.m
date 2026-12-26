@@ -3,7 +3,9 @@ function complexInfo = getComplexData(varargin)
 %
 % Downloads curated complex stochiometries from the EMBL-EBI Complex Portal
 % database. Writes data/ComplexPortal.json in the obj.params.path specified
-% in the model adapter.
+% in the model adapter. Complexes whose information cannot be retrieved are
+% left out, with the warning getComplexData:missingComplexes that lists them;
+% a failing search request raises an error.
 %
 % Name-Value Arguments
 % --------------------
@@ -84,12 +86,15 @@ try
 catch ME
     if (strcmp(ME.identifier,'MATLAB:webservices:HTTP404StatusCodeError'))
         error('Cannot connect to the Complex Portal, perhaps the server is not responding');
+    else
+        rethrow(ME)
     end
 end
 if data.size == 0
     error('No data could be gathered from Complex Portal for the specified taxonomicID.')
 end
 complexData = cell(data.size,7);
+failedIDs = {};
 
 PB = progressReport(data.size, 'Retrieving information for complexes');
 for i = 1:data.size
@@ -99,9 +104,7 @@ for i = 1:data.size
     try
         temp = webread([url2 complexID],webOptions);
     catch ME
-        if (strcmp(ME.identifier,'MATLAB:webservices:HTTP404StatusCodeError'))
-            printOrange(['WARNING: Cannot retrieve the information for ' complexID '.\n']);
-        end
+        failedIDs{end+1,1} = complexID; %#ok<AGROW>
         temp = [];
     end
 
@@ -111,6 +114,16 @@ for i = 1:data.size
         complexData(i,3) = {temp.species};
 
         idxIntType = find(strcmpi({temp.participants.interactorType}, 'protein'));
+
+        % A complex with only ligands, nucleic acids or other participants
+        % that are neither proteins nor complexes has nothing to use.
+        if isempty(idxIntType) && ~any(contains(lower({temp.participants.interactorType}), 'complex'))
+            complexData(i,4) = {cell(1,0)};
+            complexData(i,5) = {cell(1,0)};
+            complexData(i,6) = {zeros(1,0)};
+            complexData(i,7) = {0};
+            continue
+        end
 
         % Some complex reported are 'stable complex', then, save the id
         % complex and but set the genes and protein to a empty string.
@@ -151,23 +164,39 @@ for i = 1:data.size
 end
 fprintf('\n');
 
+% Complexes whose information could not be retrieved are left out
+noData = cellfun(@isempty,complexData(:,1));
+if any(noData)
+    warning('getComplexData:missingComplexes', ...
+        'The information of %d of %d complexes could not be retrieved, they are left out: %s', ...
+        nnz(noData), numel(noData), strjoin(failedIDs,', '))
+    complexData(noData,:) = [];
+end
+
 % Expand complexes of complexes
 complexComplex = find([complexData{:,7}]==2);
 if ~isempty(complexComplex)
     for i=1:numel(complexComplex)
         subComplex    = complexData{complexComplex(i),5};
         subComplexS   = complexData{complexComplex(i),6};
-        subComplexIdx = find(ismember(complexData(:,1),subComplex));
-        allGenes = horzcat(complexData{subComplexIdx,4});
-        allProts = horzcat(complexData{subComplexIdx,5});
-        allStoch = {complexData{subComplexIdx,6}};
-        for j=1:numel(subComplex)
-            allStoch{j}=allStoch{j}*subComplexS(j);
+        % Take the sub-complexes in the order of the participants; a
+        % sub-complex that is not in the data is left out.
+        [inData,subComplexIdx] = ismember(subComplex,complexData(:,1));
+        allGenes = {};
+        allProts = {};
+        allStoch = [];
+        for j=find(inData(:)).'
+            allGenes = [allGenes, complexData{subComplexIdx(j),4}]; %#ok<AGROW>
+            allProts = [allProts, complexData{subComplexIdx(j),5}]; %#ok<AGROW>
+            allStoch = [allStoch, complexData{subComplexIdx(j),6}(:).'*subComplexS(j)]; %#ok<AGROW>
         end
-        allStoch = horzcat(allStoch{:});
-        [allGenes,ia,ic] = unique(allGenes,'stable');
-        allProts = allProts(ia);
-        allStoch = splitapply(@sum, allStoch', ic);
+        if isempty(allGenes)
+            allStoch = zeros(0,1);
+        else
+            [allGenes,ia,ic] = unique(allGenes,'stable');
+            allProts = allProts(ia);
+            allStoch = splitapply(@sum, allStoch', ic);
+        end
         complexData{complexComplex(i),4} = allGenes;
         complexData{complexComplex(i),5} = allProts;
         complexData{complexComplex(i),6} = allStoch;

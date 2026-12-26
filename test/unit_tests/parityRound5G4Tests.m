@@ -13,6 +13,52 @@ function testBestParsimoniousSkipsNaNRmse_tc0600(testCase)
     verifyEqual(testCase, point.nChanged, 3000)
 end
 
+function testIsozymeTieMapTiesTheRowsOfALightModel_tc0962(testCase)
+    % The isozyme rows of a light ecModel are 001_R2 and 002_R2: the same reaction R2,
+    % so equal priors tie (both follow position 1). The reverse direction R2_REV is
+    % another reaction, as R2_REV_EXP_n is in a full model, and a different prior is
+    % never tied. A full model ties R2_EXP_1 and R2_EXP_2.
+    verifyEqual(testCase, isozymeTieMap({'001_R2';'002_R2'}, [10;10])', [1 1])
+    verifyEqual(testCase, isozymeTieMap({'001_R2';'001_R2_REV'}, [10;10])', [1 2])
+    verifyEqual(testCase, isozymeTieMap({'001_R2';'002_R2'}, [10;20])', [1 2])
+    verifyEqual(testCase, isozymeTieMap({'R2_EXP_1';'R2_EXP_2'}, [10;10])', [1 1])
+end
+
+function testBestParsimoniousErrorsWhenEveryRmseIsNaN_tc0963(testCase)
+    % No point qualifies when every rmse is NaN: an error, as geckopy gives.
+    points = struct('threshold',{0,3,6}, 'nChanged',{3,2,1}, 'rmse',{NaN,NaN,NaN});
+    verifyError(testCase, @() bestParsimonious(points), 'bestParsimonious:allNaN')
+end
+
+function testSelectTunableMaskIsEmptyWithoutLeverage_tc0964(testCase)
+    % A screen whose total leverage is 0 has cumLeverageShare 0 in every row: no kcat
+    % has an effect, so the mask is empty and a warning is given. With the shares
+    % 0.6, 0.9 and 1, the share before each row is 0, 0.6 and 0.9: the first two rows are
+    % below the target 0.9 and are kept, the third is not.
+    ecModel.ec.rxns = {'001_R1';'001_R2';'001_R3'};
+    screen = table({1;2;3},[0;0;0],[0;0;0],'VariableNames',{'positions','leverage','cumLeverageShare'});
+    verifyWarning(testCase, @() selectTunableMask(ecModel, screen, 'targetImpactShare', 0.9), 'selectTunableMask:noEffect')
+    warning('off', 'selectTunableMask:noEffect')
+    testCase.addTeardown(@() warning('on', 'selectTunableMask:noEffect'))
+    verifyEqual(testCase, selectTunableMask(ecModel, screen, 'targetImpactShare', 0.9), false(3,1))
+    screen = table({1;2;3},[6;3;1],[0.6;0.9;1],'VariableNames',{'positions','leverage','cumLeverageShare'});
+    verifyEqual(testCase, selectTunableMask(ecModel, screen, 'targetImpactShare', 0.9), [true;true;false])
+end
+
+function testCmaesKcatTuningStopsWhenNoKcatHasAnEffect_tc0965(testCase)
+    % A screen without leverage gives an empty mask; the tuning stops with an error
+    % that says so, and does not tune every kcat.
+    adapter = ModelAdapterManager.getAdapter(fullfile(findGECKOroot,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));
+    adapter.params.evotune = struct();
+    ecModel.ec.rxns = {'001_R1';'001_R2';'001_R3'};
+    screen = table({1;2;3},[0;0;0],[0;0;0],'VariableNames',{'positions','leverage','cumLeverageShare'});
+    experimentData = struct('fluxData', struct(), 'maxGrowth', [], 'zeroFlux', {{}});
+    warning('off', 'selectTunableMask:noEffect')
+    testCase.addTeardown(@() warning('on', 'selectTunableMask:noEffect'))
+    verifyError(testCase, @() cmaesKcatTuning(ecModel, 'modelAdapter', adapter, 'experimentData', experimentData, ...
+        'screen', screen), 'cmaesKcatTuning:noEffect')
+end
+
 function testLoadEvotuneDataReadsTheExperimentFiles_tc0601(testCase)
     adapter = ModelAdapterManager.getAdapter(fullfile(findGECKOroot,'test','unit_tests','ecTestGEM','TestGEMAdapter.m'));
     project = tempname;

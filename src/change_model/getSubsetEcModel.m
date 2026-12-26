@@ -25,12 +25,23 @@ function smallEcModel = getSubsetEcModel(bigEcModel,smallGEM)
 % smallEcModel : struct
 %     enzyme-constrained version of the context-specific model.
 %
+% Notes
+% -----
+% An enzyme with several genes (an entry such as 'G1;G2' in model.ec.genes)
+% is removed when all of its genes are absent from smallGEM; otherwise its
+% entry keeps the genes that remain, and its usage reaction keeps the rule of
+% those genes. A reaction that needs an absent gene is removed, also when
+% the enzyme stays for another gene. In a light ecModel, the row of an
+% isozyme that needs an absent gene is removed: the isozyme is the AND-clause
+% of the rule of the reaction in bigEcModel that has the number of the prefix
+% of the row (001_, 002_).
+%
 % Examples
 % --------
 %     smallEcModel = getSubsetEcModel(bigEcModel,smallGEM);
 
 % Check if models were derived from the same starting GEM
-Rxn_format = regexprep(bigEcModel.rxns,'_REV|_EXP_\d+','');
+Rxn_format = regexprep(regexprep(bigEcModel.rxns,'_EXP_\d+$',''),'_REV$','');
 rxnsDiff = find(~ismember(smallGEM.rxns,Rxn_format));
 if numel(rxnsDiff) > 0
     error('%s', ravenList(['While both models should have derived from the same starting ',...
@@ -56,8 +67,39 @@ else
     smallEcModel = removeGenes(bigEcModel,genesToRemove,true,true,false);
 end
 
-% Remove genes from ec-structure
-enzToRemove = ismember(smallEcModel.ec.genes,genesToRemove);
+% An enzyme is removed when all of its genes are removed; otherwise its entry
+% in ec.genes keeps the remaining genes. The protein usage reaction of an enzyme
+% keeps the rule of the remaining genes.
+[ecGenes,genesEnz] = splitEcGenes(smallEcModel.ec.genes);
+geneGone   = ismember(ecGenes,genesToRemove);
+nEnz       = numel(smallEcModel.ec.enzymes);
+nGone      = accumarray(genesEnz,double(geneGone),[nEnz 1]);
+enzToRemove = nGone == accumarray(genesEnz,1,[nEnz 1]);
+partial    = find(nGone > 0 & ~enzToRemove).';
+for j = partial
+    smallEcModel.ec.genes{j} = strjoin(ecGenes(genesEnz == j & ~geneGone).',';');
+end
+
+% Remove the rows of isozymes that lost a subunit, in a light ecModel the
+% reaction itself remains with the other isozymes
+rowsToRemove = any(smallEcModel.ec.rxnEnzMat(:,enzToRemove),2);
+if smallEcModel.ec.geckoLight && ~isempty(genesToRemove)
+    % The genes of an isozyme are in the rules of bigEcModel; the enzymes alone do
+    % not show the genes of a shared accession or a gene without an enzyme
+    geneRxns = find(any(bigEcModel.rxnGeneMat(:,ismember(bigEcModel.genes,genesToRemove)),2));
+    isozymes = getLightIsozymes(bigEcModel,geneRxns);
+    for r = find(~cellfun(@isempty,isozymes)).'
+        rowsToRemove(r) = rowsToRemove(r) || any(ismember(isozymes{r},genesToRemove));
+    end
+end
+smallEcModel.ec.rxns(rowsToRemove)        = [];
+smallEcModel.ec.kcat(rowsToRemove)        = [];
+smallEcModel.ec.source(rowsToRemove)      = [];
+smallEcModel.ec.notes(rowsToRemove)       = [];
+smallEcModel.ec.eccodes(rowsToRemove)     = [];
+smallEcModel.ec.rxnEnzMat(rowsToRemove,:) = [];
+
+% Remove enzymes from ec-structure
 smallEcModel.ec.genes(enzToRemove)       = [];
 smallEcModel.ec.enzymes(enzToRemove)     = [];
 smallEcModel.ec.concs(enzToRemove)       = [];
@@ -66,7 +108,7 @@ smallEcModel.ec.sequence(enzToRemove)    = [];
 smallEcModel.ec.rxnEnzMat(:,enzToRemove) = [];
 
 % Remove any reaction (except prot_ associated) that is absent from smallGEM
-trimRxns = regexprep(smallEcModel.rxns,'_REV|_EXP_\d+','');
+trimRxns = regexprep(regexprep(smallEcModel.rxns,'_EXP_\d+$',''),'_REV$','');
 protRxns = startsWith(smallEcModel.rxns,{'usage_prot_','prot_pool_exchange'});
 keepRxns = ismember(trimRxns,smallGEM.rxns) | protRxns;
 smallEcModel = removeReactions(smallEcModel,~keepRxns, true, true, true);

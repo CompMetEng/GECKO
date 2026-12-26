@@ -71,22 +71,31 @@ function [model, noUniprot] = makeEcModel(model, varargin)
 % - source : specifies where the kcats come from - not set here.
 % - notes : notes that can be set by downstream functions - not set here.
 % - eccodes : enzyme codes for each enzyme - not set here.
-% - genes : the genes involved in the kcats - not necessarily the same as model.genes, since some genes may not be found in databases etc.
+% - genes : the genes involved in the kcats - not necessarily the same as model.genes, since some genes may not be found in databases etc. An entry holds all the model genes of one enzyme, sorted and joined with ';' without blanks (for example 'G1;G2'); an enzyme with one gene has the gene id as entry. splitEcGenes splits the entries.
 % - enzymes : Uniprot protein identifiers for the genes; for a gene that
 %   was only matched via the KEGG fallback and has no UniProt accession on
-%   its KEGG entry, the bare KEGG gene identifier is used instead.
-% - mw : molecular weights of the enzymes.
-% - sequence : sequence of the genes/enzymes.
+%   its KEGG entry, the bare KEGG gene identifier is used instead. An
+%   accession occurs once, also when several genes have it.
+% - mw : molecular weights of the enzymes. When the genes of one accession
+%   have different values, the value of an entry from UniProt is used before
+%   that of an entry from KEGG, and then the value of the first gene.
+% - sequence : sequence of the enzymes, taken from the same gene as mw.
 % - concs : concentrations of the enzymes - not set here.
-% - rxnEnzMat : matrix of enzymes and rxns.
+% - rxnEnzMat : matrix of enzymes and rxns. A value is the number of copies
+%   of the enzyme in the reaction: a reaction with the rule 'G1 and G2' of
+%   one accession has 2, and a reaction with the rule 'G1 or G2' of one
+%   accession has 1 in two rows (full model) or in two isozymes (light model).
 %
 % The full model is split on all ORs in the GPRs, meaning that the reactions
 % will be duplicated for each isozyme. Only the rxns with genes are added.
 % The fields rxns, eccodes, kcat, source and notes will therefore have one
 % entry per reaction. The fields genes, enzymes, mw, sequence and concs will
-% have one entry per gene. The rxnEnzMat is a matrix with reactions and
-% genes, mapping which genes are connected to which reaction (where isozymes
-% have different reactions).
+% have one entry per enzyme (UniProt accession). The rxnEnzMat is a matrix
+% with reactions and enzymes, mapping which enzymes are connected to which
+% reaction (where isozymes have different reactions). The protein usage
+% reaction of an enzyme with several genes has the rule 'G1 or G2'. A model
+% gene id that has an enzyme and contains ';' stops the function with the
+% error makeEcModel:geneIdWithSemicolon.
 %
 % The light model works a bit differently. The model keeps the rxns of the
 % original model, with reversible reactions split in two directions, and
@@ -97,7 +106,7 @@ function [model, noUniprot] = makeEcModel(model, varargin)
 % izozyme, with corresponding values for that isozyme. These fields
 % therefore have the same length as for the full model. The fields genes,
 % enzymes, mw, sequence and concs are the same here as in the full model.
-% The rxnEnzMat maps the model.ec.rxns entries to genes and is therefore of
+% The rxnEnzMat maps the model.ec.rxns entries to enzymes and is therefore of
 % the same size as for the full model.
 %
 % Examples
@@ -179,16 +188,17 @@ model.grRules(pseudoRxns)       = {''};
 model.rxnGeneMat(pseudoRxns,:)  = zeros(numel(pseudoRxns), numel(model.genes));
 
 %2: Swap direction of reactions that are defined to only carry negative flux
-to_swap=model.lb < 0 & model.ub == 0;
+to_swap=model.lb < 0 & model.ub <= 0;
 model.S(:,to_swap)=-model.S(:,to_swap);
+new_lb=0-model.ub(to_swap); % 0-0 is 0, while -0 is written as "-0"
 model.ub(to_swap)=-model.lb(to_swap);
-model.lb(to_swap)=0;
+model.lb(to_swap)=new_lb;
 
-%3: Correct rev vector: true if LB < 0 & UB > 0, or it is an exchange reaction:
-model.rev = false(size(model.rxns));
+%3: Correct rev vector: 1 if LB < 0 & UB > 0, or it is an exchange reaction:
+model.rev = zeros(size(model.rxns)); % double, as the RAVEN model structure defines it
 for i = 1:length(model.rxns)
     if (model.lb(i) < 0 && model.ub(i) > 0) || sum(model.S(:,i) ~= 0) == 1
-        model.rev(i) = true;
+        model.rev(i) = 1;
     end
 end
 
@@ -306,8 +316,9 @@ elseif ~isempty(noUniprot)
 end
 
 %Build the per-gene enzyme/MW/sequence arrays in two passes: (a)
-%UniProt-matched, (b) KEGG-fallback-matched. Then concatenate and sort
-%alphabetically so ec.genes has a stable order across runs.
+%UniProt-matched, (b) KEGG-fallback-matched. Then concatenate, sort the genes
+%alphabetically so that ec.genes has a stable order across runs, and
+%collect the genes of one accession in one enzyme.
 ecGenesUni  = model.genes(Lia); %Will often be duplicate of model.genes, but is done here to prevent issues when it is not.
 LocbUni     = Locb(Lia);
 enzUni      = uniprotDB.ID(LocbUni);
@@ -351,11 +362,35 @@ allGenes   = [ecGenesUni; ecGenesKegg];
 allEnzymes = [enzUni; enzKegg];
 allMW      = [mwUni; mwKegg];
 allSeq     = [seqUni; seqKegg];
+fromKegg   = [false(numel(ecGenesUni),1); true(numel(ecGenesKegg),1)];
 
-[ec.genes,sIdx] = sort(allGenes);
-ec.enzymes      = allEnzymes(sIdx);
-ec.mw           = allMW(sIdx);
-ec.sequence     = allSeq(sIdx);
+if any(contains(allGenes,';'))
+    error('makeEcModel:geneIdWithSemicolon', ['A gene id that has an enzyme contains '';'': %s. ' ...
+        'ec.genes joins the genes of one enzyme with '';'', so rename the gene.'], ...
+        strjoin(allGenes(contains(allGenes,';')),', '))
+end
+
+[sortedGenes,sIdx] = sort(allGenes);
+sortedEnzymes   = allEnzymes(sIdx);
+sortedMW        = allMW(sIdx);
+sortedSeq       = allSeq(sIdx);
+sortedFromKegg  = fromKegg(sIdx);
+
+%One enzyme per accession, in the order of its first gene. The molecular
+%weight and sequence come from the genes that UniProt matched before those
+%that KEGG matched, and then from the first gene.
+[ec.enzymes,firstIdx,geneToEnz] = unique(sortedEnzymes,'stable');
+ec.genes    = sortedGenes(firstIdx);
+ec.mw       = sortedMW(firstIdx);
+ec.sequence = sortedSeq(firstIdx);
+shared = find(accumarray(geneToEnz,1,[numel(firstIdx) 1]) > 1).';
+for j = shared
+    rows = find(geneToEnz == j);
+    ec.genes{j} = strjoin(sortedGenes(rows),';');
+    [~,best] = min(sortedFromKegg(rows)); %first row that is not from KEGG, else the first row
+    ec.mw(j)       = sortedMW(rows(best));
+    ec.sequence(j) = sortedSeq(rows(best));
+end
 %Additional info
 ec.concs        = nan(numel(ec.genes),1); % To be filled with proteomics data when available
 
@@ -364,9 +399,11 @@ if ~geckoLight
     ec.rxnEnzMat = zeros(numel(rxnWithGene),numel(ec.genes)); % Non-zeros will indicate the number of subunits
     for r=1:numel(rxnWithGene)
         rxnGenes   = model.genes(find(model.rxnGeneMat(rxnWithGene(r),:)));
-        [~,locEnz] = ismember(rxnGenes,ec.genes); % Could also parse directly from rxnGeneMat, but some genes might be missing from Uniprot DB
-        locEnz = locEnz(locEnz ~= 0); % Subunits missing from the databases are left out; the others still couple the reaction
-        ec.rxnEnzMat(r,locEnz) = 1; %Assume 1 copy per subunit or enzyme, can be modified later
+        [~,locGene] = ismember(rxnGenes,sortedGenes); % Could also parse directly from rxnGeneMat, but some genes might be missing from Uniprot DB
+        locEnz = geneToEnz(locGene(locGene ~= 0)); % Subunits missing from the databases are left out; the others still couple the reaction
+        for k = locEnz(:).'
+            ec.rxnEnzMat(r,k) = ec.rxnEnzMat(r,k) + 1; %One copy per gene: genes of one accession are copies of the same subunit
+        end
     end
 else
     %For light models, we need to split up all GPRs
@@ -376,7 +413,11 @@ else
         %Each isozyme is one AND-clause of the GPR and gets its own row of
         %ec.rxnEnzMat, in the order of the copies of the reaction in ec.rxns.
         for j = 1:numel(isozymes{i})
-            ec.rxnEnzMat(nextIndex,ismember(ec.genes,isozymes{i}{j})) = 1;%should be subunit stoichoimetry
+            [~,locGene] = ismember(unique(isozymes{i}{j}),sortedGenes);
+            locEnz = geneToEnz(locGene(locGene ~= 0));
+            for k = locEnz(:).'
+                ec.rxnEnzMat(nextIndex,k) = ec.rxnEnzMat(nextIndex,k) + 1;%should be subunit stoichoimetry
+            end
             nextIndex = nextIndex + 1;
         end
     end
@@ -431,7 +472,7 @@ if ~geckoLight
     usageRxns.lb              = zeros(rxnNum,1);
     usageRxns.ub              = zeros(rxnNum,1) + 1000;
     usageRxns.rev             = ones(rxnNum,1);
-    usageRxns.grRules         = ec.genes(uniprotSortId);
+    usageRxns.grRules         = strrep(ec.genes(uniprotSortId),';',' or ');
     if isfield(model,'subSystems')
         usageRxns.subSystems  = repmat(protUsageSubSystem, rxnNum, 1);
     end
@@ -452,60 +493,4 @@ end
 model = addRxns(model,poolRxn);
 
 model.ec=ec;
-end
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%Function that expands a gene rule into disjunctive normal form: a cell array
-%with one cell per isozyme, each holding the gene ids that are ANDed in it.
-%Gene ids are whole words, so an id that contains 'or' or 'and' is kept
-%intact. An empty rule gives an empty cell array.
-function dnf = gprToDnf(rule)
-tokens = regexp(rule,'\(|\)|[^\s()]+','match');
-isOperator = strcmpi(tokens,'and') | strcmpi(tokens,'or');
-tokens(isOperator) = lower(tokens(isOperator)); % Operators are case insensitive
-if isempty(tokens)
-    dnf = {};
-    return
-end
-[dnf,pos] = parseOr(tokens,1,rule);
-if pos <= numel(tokens)
-    error('Cannot parse the gene rule "%s"',rule)
-end
-end
-
-function [dnf,pos] = parseOr(tokens,pos,rule)
-[dnf,pos] = parseAnd(tokens,pos,rule);
-while pos <= numel(tokens) && strcmp(tokens{pos},'or')
-    [rhs,pos] = parseAnd(tokens,pos+1,rule);
-    dnf = [dnf,rhs];
-end
-end
-
-function [dnf,pos] = parseAnd(tokens,pos,rule)
-[dnf,pos] = parseAtom(tokens,pos,rule);
-while pos <= numel(tokens) && strcmp(tokens{pos},'and')
-    [rhs,pos] = parseAtom(tokens,pos+1,rule);
-    product = cell(1,0);
-    for a = 1:numel(dnf)
-        for b = 1:numel(rhs)
-            product{end+1} = [dnf{a},rhs{b}]; %#ok<AGROW>
-        end
-    end
-    dnf = product;
-end
-end
-
-function [dnf,pos] = parseAtom(tokens,pos,rule)
-if pos > numel(tokens) || any(strcmp(tokens{pos},{')','and','or'}))
-    error('Cannot parse the gene rule "%s"',rule)
-elseif strcmp(tokens{pos},'(')
-    [dnf,pos] = parseOr(tokens,pos+1,rule);
-    if pos > numel(tokens) || ~strcmp(tokens{pos},')')
-        error('Cannot parse the gene rule "%s"',rule)
-    end
-    pos = pos + 1;
-else
-    dnf = {tokens(pos)};
-    pos = pos + 1;
-end
 end

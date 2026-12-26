@@ -6,17 +6,24 @@ function [kcatList, done] = kcatsFromOKP(model, varargin)
 % saveKcatSource). OKP is a web service with a job queue, so this function
 % can be called repeatedly:
 %
-% - without a job for this method, it writes the input of the job
-%   (data/OKP.csv: protein sequences and single-substrate SMILES) and
+% - without a job and without a source file for this method, it writes the
+%   input of the job (data/OKP.csv: one row per protein sequence and single-substrate SMILES
+%   of the enzyme-substrate pairs of extractEnzymeSubstratePairs) and
 %   submits it;
 % - with a job, it fetches the result. When the job is done the file is
-%   written; otherwise it reports the job's status and writes nothing.
+%   written, with each prediction assigned to the reactions that have the
+%   enzyme-substrate pair of the input; otherwise it reports the job's
+%   status and writes nothing;
+% - with a source file and no job, it reads the kcats from the file and
+%   submits nothing; resubmit submits a new job.
 %
-% The job of a method is kept in data/OKP_job_<method>.txt and its result
-% in data/OKP_output_<method>.csv. The job file records which job the stored
-% result came from; useStored only uses a result of the current job.
+% A submitted job is kept in data/OKP_job_<method>.txt. The job file and the
+% input of the job are removed when the source file is written. The header of
+% the source file has the number of the job, and a record of the enzymes,
+% sequences and SMILES of the model the job was submitted for (see
+% kcatSourceInputs).
 %
-% An API key is needed. Keys are free: open
+% An API key is needed to submit a job and to fetch its result. Keys are free: open
 % https://predictor.openkinetics.org/api-docs, click "Generate" in the "API
 % key generator" section and copy the key (it is shown once). A key has a
 % daily prediction quota. The key is a secret and does not go in the model
@@ -36,29 +43,35 @@ function [kcatList, done] = kcatsFromOKP(model, varargin)
 %     'OmniESI-O2DENet' or 'UniKP' (default: [kcat_sources.okp] method of
 %     the model adapter, KinForm-H when it sets none).
 % wait : logical
-%     wait until the job is done (default false).
+%     wait until the job is done, for at most one hour (default false).
 % resubmit : logical
-%     submit a new job even if one exists for this method; its earlier
-%     result is removed (default false).
-% useStored : logical
-%     read the stored result of this method's job, without contacting OKP
+%     submit a new job even if a job or a source file exists for this
+%     method. The source file is replaced when the new job is done
 %     (default false).
+% useStored : logical
+%     read the kcats without contacting OKP: from the source file, or from
+%     the result data/OKP_output_<method>.csv that a GECKO 4 beta stored.
+%     Raises kcatsFromOKP:noStored when there is neither, and while a job is
+%     not fetched (default false).
 % ecRxns : logical, double or cell
 %     for which model.ec.rxns kcats are predicted (default: all), as a
 %     logical vector, as indices, or as names of model.ec.rxns. Only used
-%     when a job is submitted.
+%     when a job is submitted. An index or a name that model.ec.rxns does
+%     not hold raises kcatsFromOKP:ecRxns, and so does an ecRxns that
+%     selects no reaction, such as [] or a logical vector without a true
+%     entry.
 % jobTag : char
-%     keeps the job, its input and its result apart from the job of the
-%     method without a tag: they are read and written as
-%     data/OKP_job_<method>__<jobTag>.txt, data/OKP_query_<jobTag>.csv and
-%     data/OKP_output_<method>__<jobTag>.csv, and the source file is
+%     keeps the job and its input apart from the job of the method without
+%     a tag: they are written as data/OKP_job_<method>__<jobTag>.txt and
+%     data/OKP_query_<jobTag>.csv, and the source file is
 %     okp_<method>__<jobTag>.tsv unless saveAs is given. The tag is written
 %     in lower case, with each run of other characters than letters and
 %     digits as _, and has at least one letter or digit (default: none).
-%     A job for a few reactions with a tag leaves the job and the result
-%     of all reactions as they are.
+%     A job for a few reactions with a tag leaves the job and the source
+%     file of all reactions as they are.
 % save : logical
-%     write the source file (default true).
+%     write the source file (default true). Without it the job is kept, so
+%     that its result can be fetched again.
 % saveAs : char
 %     name of the source file, without .tsv (default 'okp_<method>', in
 %     lower case, with other characters than letters and digits as '_').
@@ -73,6 +86,7 @@ function [kcatList, done] = kcatsFromOKP(model, varargin)
 %     sequence similarity to the method's training data, in percent; NaN
 %     without it) and kcatSource (the OKP source of each value, such as
 %     'OKP-KinForm-H' or 'OKP-BRENDA'); empty while the job is not done.
+%     genes is empty for kcats read from the source file.
 %     A CatRange class ('10 to 100 s^-1') is read as its geometric
 %     midpoint.
 % done : logical
@@ -127,7 +141,7 @@ if ~isempty(jobTag)
     tag = [tag '__' jobTag];
 end
 ecRxnsGiven = ismember('ecRxns', cellfun(@char, varargin(1:2:end), 'UniformOutput', false));
-p.ecRxns = ecRxnsToLogical(model, p.ecRxns, ecRxnsGiven);
+p.ecRxns = ecRxnsToLogical(model, p.ecRxns, ecRxnsGiven, 'kcatsFromOKP:ecRxns');
 dataDir = fullfile(params.path, 'data');
 jobFile = fullfile(dataDir, ['OKP_job_' tag '.txt']);
 outFile = fullfile(dataDir, ['OKP_output_' tag '.csv']);
@@ -136,47 +150,56 @@ if isempty(name)
     name = ['okp_' tag];
 end
 job = readJobFile(jobFile);
-submitting = ~p.useStored && (p.resubmit || ~isfield(job, 'jobId'));
+file = fullfile(dataDir, 'kcats', [name '.tsv']);
+hasJob = isfield(job, 'jobId');
+% outFile is written by the betas of GECKO 4
+hasResult = hasJob && isfile(outFile) && isfield(job, 'resultOf') && strcmp(job.resultOf, job.jobId);
+fromFile = false;
+if ~hasJob && (p.useStored || ~p.resubmit) && isfile(file)
+    [loaded, report] = loadKcatSource(model, file, 'modelAdapter', modelAdapter);
+    fromFile = isOkpResult(report.header, method);
+end
+submitting = ~p.useStored && (p.resubmit || (~hasJob && ~fromFile));
 if ~isempty(p.ecRxns) && ~submitting
     error('kcatsFromOKP:ecRxns', ['ecRxns selects the reactions of a new job, but this call ' ...
-        'submits none (a job for %s exists; use ''resubmit'', true for a new one).'], method)
+        'submits none (a job or a source file for %s exists; use ''resubmit'', true for a ' ...
+        'new job).'], method)
+end
+if fromFile
+    kcatList = okpKcatList(model, loaded, report.header, file);
+    fprintf('OKP (%s) kcats read from %s; ''resubmit'', true submits a new job.\n', method, file);
+    done = true;
+    return
 end
 if p.save
-    file = fullfile(modelAdapter.params.path, 'data', 'kcats', [char(name) '.tsv']);
     if submitting && isempty(jobTag)
         warnSubset(p.ecRxns, numel(model.ec.rxns), file);
     end
 end
 
-if p.useStored
-    if ~isfield(job, 'jobId') && isempty(jobTag)
-        adoptSharedResult(model, modelAdapter, dataDir, method, jobFile, outFile);
-        job = readJobFile(jobFile);
-    end
-    if ~isfile(outFile) || ~isfield(job, 'resultOf') || ~strcmp(job.resultOf, job.jobId)
+if p.useStored && ~hasResult
+    if hasJob || ~isempty(jobTag)
         error('kcatsFromOKP:noStored', ['No stored result of the current %s job (%s). Call ' ...
             'kcatsFromOKP without ''useStored'' to fetch it.'], method, jobFile)
     end
+    [kcatList, job] = sharedResult(model, modelAdapter, dataDir, method);
+    done = true;
+elseif hasResult && ~submitting
     kcatList = readOpenKineticsPredictorOutput(model, 'outFile', outFile, 'modelAdapter', modelAdapter);
     done = true;
 else
     if submitting
-        if isfile(outFile)
-            delete(outFile);
-        end
         jobId = submitOpenKineticsPredictor(model, method, p.ecRxns, modelAdapter, jobTag);
         job = struct('jobId', jobId, 'method', method, 'submittedAt', ...
             char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss''Z''')));
         if ~isempty(p.ecRxns)
             job.ecRxns = sprintf('%d', countRxns(p.ecRxns));
         end
+        job.inputs = jsonencode(kcatSourceInputs(model, {'enzymes', 'sequences', 'smiles'}));
         writeJobFile(jobFile, job);
+        deleteFiles({outFile}); % the result of the earlier job
     end
-    [done, kcatList] = fetchOpenKineticsPredictor(model, job.jobId, p.wait, outFile, modelAdapter);
-    if done
-        job.resultOf = job.jobId;
-        writeJobFile(jobFile, job);
-    end
+    [done, kcatList] = fetchOpenKineticsPredictor(model, job.jobId, p.wait, modelAdapter);
 end
 
 if ~done
@@ -193,36 +216,92 @@ if p.save
         has = ~isnan(kcatList.similarity);
         kcatList.detail(has) = cellstr("similarity=" + string(kcatList.similarity(has)));
     end
+    inputs = struct();
+    if isfield(job, 'inputs')
+        inputs = jsondecode(job.inputs);
+    end
     saveKcatSource(model, kcatList, name, 'modelAdapter', modelAdapter, ...
-        'generator', 'kcatsFromOKP', 'parameters', parameters, 'data', ['OKP job ' job.jobId]);
+        'generator', 'kcatsFromOKP', 'parameters', parameters, 'data', ['OKP job ' job.jobId], ...
+        'inputs', inputs);
     fprintf('OKP (%s) kcats for %d reactions written to %s\n', method, ...
         numel(unique(kcatList.rxns(kcatList.kcats > 0))), file);
+    % The source file replaces the job, its input and its result.
+    input = 'OKP.csv';
+    if ~isempty(jobTag)
+        input = ['OKP_query_' jobTag '.csv'];
+    end
+    files = {jobFile, outFile, fullfile(dataDir, input)};
+    shared = readJobFile(fullfile(dataDir, 'OKP_job.txt'));
+    if isfield(shared, 'jobId') && strcmp(shared.jobId, job.jobId)
+        files = [files, {fullfile(dataDir, 'OKP_job.txt'), fullfile(dataDir, 'OKP_output.csv')}];
+    end
+    deleteFiles(files);
 end
 end
 
-function adoptSharedResult(model, modelAdapter, dataDir, method, jobFile, outFile)
-% A result that a GECKO 4 beta stored outside kcatsFromOKP, in
-% data/OKP_output.csv with data/OKP_job.txt, is taken over for this method
-% only when its job is for this method and its predictions are labelled
-% with this method.
+function deleteFiles(files)
+for i = 1:numel(files)
+    if isfile(files{i})
+        delete(files{i});
+    end
+end
+end
+
+function yes = isOkpResult(header, method)
+% Whether the header of a kcat source file names an OKP job of this method.
+yes = false;
+if ~isfield(header, 'data') || ~startsWith(header.data, 'OKP job ') || ~isfield(header, 'parameters')
+    return
+end
+try
+    parameters = jsondecode(header.parameters);
+catch
+    return
+end
+yes = isfield(parameters, 'method') && strcmpi(parameters.method, method);
+end
+
+function kcatList = okpKcatList(model, loaded, header, file)
+% The kcat list of the source file of an OKP job, with a warning when the
+% model has changed since the job was submitted.
+kcatList.source     = 'OpenKineticsPredictor';
+kcatList.rxns       = loaded.rxns;
+kcatList.genes      = repmat({''}, numel(loaded.rxns), 1);
+kcatList.substrates = loaded.substrates;
+kcatList.kcats      = loaded.kcats;
+similarity          = regexp(loaded.detail, 'similarity=([^;\s]+)', 'tokens', 'once');
+similarity(cellfun(@isempty, similarity)) = {{'NaN'}};
+kcatList.similarity = reshape(cellfun(@(x) str2double(x{1}), similarity), [], 1);
+kcatList.kcatSource = loaded.kcatSource;
+if isfield(header, 'inputs')
+    recorded = jsondecode(header.inputs);
+    keys = intersect({'enzymes', 'sequences', 'smiles'}, fieldnames(recorded), 'stable');
+    current = kcatSourceInputs(model, keys);
+    if any(cellfun(@(k) ~strcmp(recorded.(k), current.(k)), keys))
+        printOrange(sprintf(['The enzymes, sequences or SMILES of the model differ from those of ' ...
+            'the OKP job of %s; ''resubmit'', true submits a new job.\n'], file));
+    end
+end
+end
+
+function [kcatList, job] = sharedResult(model, modelAdapter, dataDir, method)
+% The job and result that a GECKO 4 beta kept in data/OKP_job.txt and
+% data/OKP_output.csv, when the job is for this method and the predictions
+% are labelled with this method.
 shared = fullfile(dataDir, 'OKP_output.csv');
-sharedJob = readJobFile(fullfile(dataDir, 'OKP_job.txt'));
-ok = isfile(shared) && isfield(sharedJob, 'jobId') && isfield(sharedJob, 'method') && ...
-    strcmpi(sharedJob.method, method);
+job = readJobFile(fullfile(dataDir, 'OKP_job.txt'));
+ok = isfile(shared) && isfield(job, 'jobId') && isfield(job, 'method') && ...
+    strcmpi(job.method, method);
 if ok
-    list = readOpenKineticsPredictorOutput(model, 'outFile', shared, 'modelAdapter', modelAdapter);
-    predicted = list.kcatSource(startsWith(list.kcatSource, 'OKP-') & ...
-        ~ismember(lower(list.kcatSource), {'okp-brenda','okp-sabio-rk','okp-uniprot'}));
+    kcatList = readOpenKineticsPredictorOutput(model, 'outFile', shared, 'modelAdapter', modelAdapter);
+    predicted = kcatList.kcatSource(startsWith(kcatList.kcatSource, 'OKP-') & ...
+        ~ismember(lower(kcatList.kcatSource), {'okp-brenda','okp-sabio-rk','okp-uniprot'}));
     ok = ~isempty(predicted) && all(strcmpi(predicted, ['OKP-' method]));
 end
 if ~ok
-    error('kcatsFromOKP:noStored', ['No stored OKP result for %s (%s). Call kcatsFromOKP ' ...
-        'without ''useStored'' to submit or fetch a job.'], method, outFile)
+    error('kcatsFromOKP:noStored', ['No stored OKP result for %s in %s. Call kcatsFromOKP ' ...
+        'without ''useStored'' to submit or fetch a job.'], method, dataDir)
 end
-copyfile(shared, outFile);
-sharedJob.method = method;
-sharedJob.resultOf = sharedJob.jobId;
-writeJobFile(jobFile, sharedJob);
 end
 
 function job = readJobFile(file)
@@ -242,43 +321,12 @@ end
 
 function writeJobFile(file, job)
 fid = fopen(file, 'w');
-for f = {'jobId','method','submittedAt','ecRxns','resultOf'}
+for f = {'jobId','method','submittedAt','ecRxns','inputs'}
     if isfield(job, f{1})
         fprintf(fid, '%s: %s\n', f{1}, job.(f{1}));
     end
 end
 fclose(fid);
-end
-
-function ecRxns = ecRxnsToLogical(model, ecRxns, given)
-% ecRxns as a logical vector over model.ec.rxns, from a logical vector, indices or names.
-if isempty(ecRxns)
-    if given
-        error('kcatsFromOKP:ecRxns', 'ecRxns selects no reaction; leave it out to predict for all reactions.')
-    end
-    return
-end
-if islogical(ecRxns)
-    if numel(ecRxns) ~= numel(model.ec.rxns)
-        error('kcatsFromOKP:ecRxns', 'A logical ecRxns needs %d entries, one per row of model.ec.rxns.', numel(model.ec.rxns))
-    end
-    return
-end
-selected = false(numel(model.ec.rxns), 1);
-if isnumeric(ecRxns)
-    if any(ecRxns < 1 | ecRxns > numel(selected) | ecRxns ~= round(ecRxns))
-        error('kcatsFromOKP:ecRxns', 'ecRxns has an index outside model.ec.rxns (%d rows).', numel(selected))
-    end
-    selected(ecRxns) = true;
-else
-    names = cellstr(ecRxns);
-    missing = setdiff(names, model.ec.rxns);
-    if ~isempty(missing)
-        error('kcatsFromOKP:ecRxns', 'Not in model.ec.rxns: %s.', strjoin(missing, ', '))
-    end
-    selected(ismember(model.ec.rxns, names)) = true;
-end
-ecRxns = selected;
 end
 
 function n = countRxns(ecRxns)
@@ -371,12 +419,14 @@ jobId = data.jobId;
 fprintf('Submitted OKP job %s (method: %s).\n', jobId, okp.method);
 end
 
-function [done, kcatList] = fetchOpenKineticsPredictor(model, jobId, wait, outFile, modelAdapter)
-% Checks the status of an OKP job and, when it has finished, stores the
-% result in outFile and reads it. With wait, polls every 30 s until the job
-% has finished.
+function [done, kcatList] = fetchOpenKineticsPredictor(model, jobId, wait, modelAdapter)
+% Checks the status of an OKP job and, when it has finished, reads the
+% result. With wait, polls every 30 s until the job
+% has finished, for at most one hour.
 params = modelAdapter.params;
 pollInterval = 30;
+timeout = 3600;
+started = tic;
 apiKey = resolveOkpApiKey('', params.path);
 base = 'https://predictor.openkinetics.org/api/v1';
 opts = weboptions('HeaderFields', {'Authorization', ['Bearer ' apiKey]}, ...
@@ -391,10 +441,12 @@ while true
             csvText = webread([base '/result/' jobId '/'], ...
                 weboptions('HeaderFields', {'Authorization', ['Bearer ' apiKey]}, ...
                            'Timeout', 120, 'ContentType', 'text'));
+            outFile = [tempname '.csv'];
+            removeResult = onCleanup(@() delete(outFile));
             fID = fopen(outFile,'w');
             fwrite(fID, csvText);
             fclose(fID);
-            fprintf('OKP job %s completed; result stored at %s\n', jobId, outFile);
+            fprintf('OKP job %s completed.\n', jobId);
             kcatList = readOpenKineticsPredictorOutput(model, 'outFile', outFile, 'modelAdapter', modelAdapter);
             done = true;
             return
@@ -408,7 +460,7 @@ while true
                     && isfield(statusResp.progress,'predictionsTotal') && statusResp.progress.predictionsTotal > 0
                 pct = sprintf(' (%d/%d predictions)', statusResp.progress.predictionsMade, statusResp.progress.predictionsTotal);
             end
-            if wait
+            if wait && toc(started) < timeout
                 fprintf('OKP job %s status: %s%s. Waiting %d s...\n', jobId, char(statusResp.status), pct, pollInterval);
                 pause(pollInterval);
             else
@@ -443,10 +495,8 @@ end
 end
 
 function writeOpenKineticsPredictorInput(model, varargin)
-% Writes data/OKP.csv, the input of a job: protein sequences and
+% Writes data/OKP.csv, the input of a job: one row per protein sequence and
 % single-substrate SMILES.
-[geckoPath, ~] = findGECKOroot();
-
 %% Parse inputs
 p = parseRAVENargs(varargin, { ...
     'ecRxns',         []; ...
@@ -490,87 +540,14 @@ if ~overwrite && exist(filename,'file')
     error('%s already exists. Set overwrite=true to replace it.', filename)
 end
 
-%% Map ec.rxns to model.rxns
-if model.ec.geckoLight
-   origRxns = extractAfter(model.ec.rxns, 4);
-else
-   origRxns = model.ec.rxns;
-end
-
-ecRxnsIdx = find(ecRxns);
-[found, origRxnIdxs] = ismember(origRxns(ecRxnsIdx), model.rxns);
-if ~all(found)
-    error('Not all reactions in model.ec.rxns found in model.rxns')
-end
-
-%% Build reduced stoichiometric matrix (ignore certain metabolites)
-% Load metabolites to ignore (reuses DLKcat files)
-if exist(fullfile(params.path,'data','DLKcatIgnoreMets.tsv'),'file')
-    ignoreFile = fullfile(params.path,'data','DLKcatIgnoreMets.tsv');
-else
-    ignoreFile = fullfile(geckoPath,'databases','DLKcatIgnoreMets.tsv');
-end
-fID = fopen(ignoreFile);
-fileData = textscan(fID,'%s %s','delimiter','\t');
-fclose(fID);
-[ignoreMets, ignoreSmiles] = deal(fileData{[1,2]});
-
-% Normalize metabolite names (remove special characters, lowercase)
-metsNorm        = lower(regexprep(model.metNames,'[^0-9a-zA-Z]+',''));
-ignoreMetsNorm  = lower(regexprep(ignoreMets,'[^0-9a-zA-Z]+',''));
-ignoreSmiles(cellfun(@isempty,ignoreSmiles)) = [];
-
-% Mark metabolites to ignore
-ignoreMetsIdx = ismember(metsNorm, ignoreMetsNorm);
-if isfield(model,'metSmiles')
-    ignoreMetsIdx = ignoreMetsIdx | ismember(model.metSmiles, ignoreSmiles);
-end
-ignoreMetsIdx = ignoreMetsIdx | startsWith(model.mets,'prot_');
-
-reducedS = model.S;
-reducedS(ignoreMetsIdx,:) = 0;
-
-%% Remove currency metabolite pairs (reuses DLKcat files)
-if exist(fullfile(params.path,'data','DLKcatCurrencyMets.tsv'),'file')
-    currencyFile = fullfile(params.path,'data','DLKcatCurrencyMets.tsv');
-else
-    currencyFile = fullfile(geckoPath,'databases','DLKcatCurrencyMets.tsv');
-end
-fID = fopen(currencyFile);
-fileData = textscan(fID,'%s %s','delimiter','\t');
-fclose(fID);
-[currencyMets(:,1), currencyMets(:,2)] = deal(fileData{[1,2]});
-currencyMets = lower(regexprep(currencyMets,'[^0-9a-zA-Z]+',''));
-for i=1:size(currencyMets,1)
-    subs = strcmp(currencyMets(i,1),metsNorm);
-    prod = strcmp(currencyMets(i,2),metsNorm);
-    [~,subsRxns]=find(reducedS(subs,:));
-    [~,prodRxns]=find(reducedS(prod,:));
-    pairRxns = intersect(subsRxns,prodRxns);
-    tempRedS=reducedS;
-    tempRedS([find(subs);find(prod)],pairRxns) = 0;
-    % Do not remove currency mets if no substrate remains
-    rxnsWithRemainingSubstrates = any(tempRedS(:,pairRxns) < 0,1);
-    reducedS([find(subs);find(prod)],intersect(pairRxns,pairRxns(rxnsWithRemainingSubstrates))) = 0;
-end
-
-
-%% Extract substrates for selected reactions only
-clearedS = reducedS(:, origRxnIdxs);
-
-% Find all substrates (negative stoichiometry)
-[substrateIdxs, reactionIdxs] = find(clearedS < 0);
-
-% Find proteins catalyzing each reaction. reactionIdxs indexes clearedS's
-% columns, i.e. positions within the requested ecRxnsIdx subset -- map back
-% through ecRxnsIdx to the absolute model.ec.rxnEnzMat row before indexing it.
-[proteinIdxs, rxnEnzIdxs] = find(model.ec.rxnEnzMat(ecRxnsIdx(reactionIdxs),:)');
+%% Enzyme-substrate pairs of the selected reactions, without the ignored and
+% currency metabolites (the same pairs as for DLKcat)
+pairs = extractEnzymeSubstratePairs(model, 'ecRxns', ecRxns, 'modelAdapter', modelAdapter);
 
 %% Build output: sequence and SMILES
-sequences = model.ec.sequence(proteinIdxs);
-
+sequences = model.ec.sequence(pairs.protein);
 if isfield(model,'metSmiles')
-    smiles = model.metSmiles(substrateIdxs(rxnEnzIdxs));
+    smiles = model.metSmiles(pairs.met);
 else
     smiles = cell(size(sequences));
 end
@@ -585,6 +562,11 @@ end
 
 sequences = sequences(valid);
 smiles = smiles(valid);
+
+%% One row per sequence and SMILES, in the order of first occurrence
+[~, first] = unique(strcat(sequences(:), {char(9)}, smiles(:)), 'stable');
+sequences = sequences(first);
+smiles = smiles(first);
 
 %% Write output file
 % Sequence and SMILES
@@ -674,19 +656,23 @@ if ~isfield(model,'metSmiles')
     error('model.metSmiles is required to map SMILES back to metabolites.')
 end
 
-%% Build ec.rxns -> model.rxns index mapping (inverse of the mapping done
-%  in writeOpenKineticsPredictorInput)
-if model.ec.geckoLight
-    origRxns = extractAfter(model.ec.rxns, 4);
-else
-    origRxns = model.ec.rxns;
-end
-[foundEcRxn, ecRxnToModelRxn] = ismember(origRxns, model.rxns);
-if ~all(foundEcRxn)
-    error('Not all entries in model.ec.rxns could be matched to model.rxns.')
+%% Resolve each row to the reactions in which its (enzyme sequence, SMILES)
+% pair was in the input: the pairs of all reactions, without the ignored and
+% currency metabolites
+pairs = extractEnzymeSubstratePairs(model, 'modelAdapter', p.modelAdapter);
+pairSequences = model.ec.sequence(pairs.protein);
+pairSmiles    = model.metSmiles(pairs.met);
+inInput       = ~cellfun(@isempty, pairSequences) & ~cellfun(@isempty, pairSmiles);
+pairIdx       = find(inInput);
+keyMap = containers.Map('KeyType', 'char', 'ValueType', 'any');
+if ~isempty(pairIdx)
+    [pairKeys, ~, keyNo] = unique(strcat(pairSequences(pairIdx), {char(9)}, pairSmiles(pairIdx)));
+    pairsOfKey = accumarray(keyNo, pairIdx, [], @(x) {x});
+    for k = 1:numel(pairKeys)
+        keyMap(pairKeys{k}) = pairsOfKey{k};
+    end
 end
 
-%% Resolve each row to matching ec.rxns indices
 rxnsOut       = cell(0,1);
 genesOut      = cell(0,1);
 substratesOut = cell(0,1);
@@ -696,67 +682,27 @@ similarityOut = zeros(0,1);
 unmatched     = 0;
 
 for i = 1:numel(sequences)
-    % Map protein sequence -> ec.genes indices (columns of rxnEnzMat)
-    proteinIdxs = find(strcmp(model.ec.sequence, sequences{i}));
-    % Map SMILES -> metabolite indices (rows of model.S)
-    metIdxs = find(strcmp(model.metSmiles, smiles{i}));
-
-    if isempty(proteinIdxs) || isempty(metIdxs)
+    key = [sequences{i} char(9) smiles{i}];
+    if ~isKey(keyMap, key)
         unmatched = unmatched + 1;
         continue
     end
+    % The first enzyme and substrate of each reaction, in the order of the pairs
+    candidates = keyMap(key);
+    [~, firstOfRxn] = unique(pairs.ecRxn(candidates), 'stable');
+    candidates = candidates(firstOfRxn);
 
-    % model.rxns columns where any of these mets are substrates (S < 0)
-    modelRxnsUsingSub = any(model.S(metIdxs, :) < 0, 1);
-
-    % Lift to ec.rxns: does the underlying model.rxn consume this metabolite?
-    ecRxnUsesSub = modelRxnsUsingSub(ecRxnToModelRxn).';
-
-    % ec.rxns catalyzed by any of these protein(s)
-    ecRxnCatalyzed = any(model.ec.rxnEnzMat(:, proteinIdxs) ~= 0, 2);
-
-    candidateEcRxns = find(ecRxnUsesSub & ecRxnCatalyzed);
-
-    if isempty(candidateEcRxns)
-        unmatched = unmatched + 1;
-        continue
-    end
-
-    for k = 1:numel(candidateEcRxns)
-        ecIdx = candidateEcRxns(k);
-
-        % Pick the gene whose protein both matches this sequence and
-        % catalyzes this ec.rxn
-        catalysts       = find(model.ec.rxnEnzMat(ecIdx, :) ~= 0);
-        matchingProtein = intersect(proteinIdxs, catalysts, 'stable');
-        if ~isempty(matchingProtein)
-            geneName = model.ec.genes{matchingProtein(1)};
-        else
-            geneName = '';
-        end
-
-        % Pick a metabolite name whose SMILES matches and that is a
-        % substrate of the underlying model.rxn
-        origRxnIdx       = ecRxnToModelRxn(ecIdx);
-        metIsSub         = model.S(metIdxs, origRxnIdx) < 0;
-        substrateMetIdxs = metIdxs(metIsSub);
-        if ~isempty(substrateMetIdxs)
-            subName = model.metNames{substrateMetIdxs(1)};
-        else
-            subName = '';
-        end
-
-        rxnsOut{end+1,1}       = model.ec.rxns{ecIdx};
-        genesOut{end+1,1}      = geneName;
-        substratesOut{end+1,1} = subName;
-        kcatsOut(end+1,1)      = kcats(i);
-        sourceOut{end+1,1}     = sourceKcatCol{i};
-        similarityOut(end+1,1) = similarity(i);
-    end
+    n = numel(candidates);
+    rxnsOut(end+1:end+n,1)       = model.ec.rxns(pairs.ecRxn(candidates));
+    genesOut(end+1:end+n,1)      = model.ec.genes(pairs.protein(candidates));
+    substratesOut(end+1:end+n,1) = model.metNames(pairs.met(candidates));
+    kcatsOut(end+1:end+n,1)      = kcats(i);
+    sourceOut(end+1:end+n,1)     = sourceKcatCol(i);
+    similarityOut(end+1:end+n,1) = similarity(i);
 end
 
 if unmatched > 0
-    warning('%d of %d OKP entries could not be matched to an ec.rxn (protein sequence and/or SMILES not found in model, or no enzyme+substrate pair matches).', ...
+    warning('%d of %d OKP entries could not be matched to an ec.rxn (no enzyme and substrate of the input has this protein sequence and SMILES).', ...
         unmatched, numel(sequences));
 end
 

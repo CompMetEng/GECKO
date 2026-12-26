@@ -5,8 +5,10 @@ function config = kcatAssignmentConfig(params)
 % params.kcat_assignment and params.kcat_sources of an adapter class), and
 % expands a preset into its stages, as collectKcats and updateKcatSources
 % use them. Without a preset or stages the preset is brenda_ec_tree. An
-% empty preset, an unknown criteria (the names are lower case), and a stage
-% whose sources is not a list raise kcatAssignment:config. geckopy's
+% empty preset, an unknown criteria (the names are lower case), a stage
+% whose sources is not a list, and a select stage that lists brenda,
+% sabio_rk or an unknown database_ tier (the tiers are database_exact,
+% database_top and database_bottom) raise kcatAssignment:config. geckopy's
 % kcat_assignment_config gives the same settings.
 %
 % Parameters
@@ -90,7 +92,7 @@ config.okpMethod = {'KinForm-H'};
 if isfield(config.sources, 'okp') && isfield(config.sources.okp, 'method') && ~isempty(config.sources.okp.method)
     given = config.sources.okp.method;
     if ~(ischar(given) || (iscell(given) && all(cellfun(@ischar, given))))
-        error('kcatAssignment:config', 'kcat_sources.okp.method must be a string');
+        error('kcatAssignment:config', 'kcat_sources.okp.method must be a string or a non-empty list of strings');
     end
     config.okpMethod = cellstr(given);
     config.okpMethod = config.okpMethod(:)';
@@ -168,6 +170,19 @@ if isempty(sources)
     error('kcatAssignment:config', 'A [[kcat_assignment.stage]] needs sources.')
 end
 stage.sources = sources(:)';
+if strcmp(stage.action, 'select')
+    % The BRENDA rows are read through the tiers database_exact,
+    % database_top and database_bottom; the labels brenda and sabio_rk
+    % select no row.
+    tiers = {'database_exact', 'database_top', 'database_bottom'};
+    for t = stage.sources
+        token = char(t{1});
+        if any(strcmpi(token, {'brenda', 'sabio_rk'})) || (startsWith(token, 'database_') && ~any(strcmp(token, tiers)))
+            error('kcatAssignment:config', ['"%s" is not a source of a [[kcat_assignment.stage]]. ' ...
+                'The BRENDA kcats are read through %s.'], token, strjoin(tiers, ', '))
+        end
+    end
+end
 stage.criteria = getOr(s, 'criteria', 'max');
 if ~((ischar(stage.criteria) || isstring(stage.criteria)) && ...
         any(strcmp(stage.criteria, {'max','min','median','mean'})))

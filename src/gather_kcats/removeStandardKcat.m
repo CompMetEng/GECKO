@@ -9,8 +9,9 @@ function model = removeStandardKcat(model)
 % were assigned by getStandardKcat if fillZeroKcat was set to true are
 % removed from model.ec.kcat. Both the model.ec and model.S structures are
 % modified. A standard kcat value is recognised by the origin 'standard' of
-% model.ec.source, compared without regard to letter case; a row with a
-% tuning status is kept.
+% model.ec.source, compared without regard to letter case. A row of a real
+% enzyme with a tuning status is kept; the rows of the "standard"
+% pseudoenzyme are removed with it, also when they have a tuning status.
 %
 % Parameters
 % ----------
@@ -33,6 +34,7 @@ function model = removeStandardKcat(model)
 
 % Remove standard enzyme from ec structure
 stdEnzIdx = find(strcmpi(model.ec.enzymes, 'standard'));
+lightRxns = {};
 if ~isempty(stdEnzIdx)
     model.ec.genes(stdEnzIdx)       = [];
     model.ec.enzymes(stdEnzIdx)     = [];
@@ -42,6 +44,12 @@ if ~isempty(stdEnzIdx)
         model.ec.concs(stdEnzIdx)   = [];
     end
     rxnEnzIdx = find(model.ec.rxnEnzMat(:,stdEnzIdx));
+    if model.ec.geckoLight
+        % The protein pool coefficient of a reaction that had only the
+        % standard enzyme is cleared with its ec row.
+        lightRxns = extractAfter(model.ec.rxns(rxnEnzIdx),4);
+        model.S(strcmp(model.mets,'prot_pool'), ismember(model.rxns,lightRxns)) = 0;
+    end
     model.ec.rxns(rxnEnzIdx)        = [];
     model.ec.kcat(rxnEnzIdx)        = [];
     model.ec.source(rxnEnzIdx)      = [];
@@ -60,7 +68,17 @@ stdKcatIdx = stdKcatIdx(:);
 if ~isempty(stdKcatIdx)
     model.ec.source(stdKcatIdx)     = {''};
     model.ec.kcat(stdKcatIdx)       = 0;
-    model = applyKcatConstraints(model,stdKcatIdx);
+end
+if model.ec.geckoLight
+    % Light models are updated by reaction identifier: the reactions of the
+    % standard enzyme that still have an ec row and the reactions of the rows
+    % that were reset.
+    updateRxns = [extractAfter(model.ec.rxns(stdKcatIdx),4); lightRxns(:)];
+else
+    updateRxns = stdKcatIdx;
+end
+if ~isempty(updateRxns)
+    model = applyKcatConstraints(model,updateRxns);
 end
 
 % Remove standard protein, usage and gene from model structure

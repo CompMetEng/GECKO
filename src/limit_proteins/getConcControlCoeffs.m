@@ -57,7 +57,8 @@ function [enz, controlCoeffs] = getConcControlCoeffs(model, varargin)
 % change the set of active constraints.
 %
 % When the model has no feasible solution, the error
-% getConcControlCoeffs:infeasible is raised.
+% getConcControlCoeffs:infeasible is raised. A light ecModel, which has no
+% usage reactions, raises getConcControlCoeffs:geckoLight.
 %
 % Examples
 % --------
@@ -94,6 +95,11 @@ end
 if ~any(strcmp(method, {'finite_difference', 'shadow_price'}))
     error('getConcControlCoeffs:method', ...
         'method must be ''finite_difference'' or ''shadow_price'', not ''%s''.', method)
+end
+
+if isfield(model.ec, 'geckoLight') && model.ec.geckoLight
+    error('getConcControlCoeffs:geckoLight', ...
+        'getConcControlCoeffs requires a full ecModel: a light ecModel has no usage_prot_<id> reactions.')
 end
 
 enz = false(length(proteins),1);

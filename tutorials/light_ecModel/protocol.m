@@ -18,7 +18,6 @@
 % Install RAVEN and GECKO, see tutorials/full_ecModel/protocol.m. The
 % light ecModel of Human-GEM is large, and the script uses Gurobi as
 % solver.
-checkRaven; % On RAVEN 2, run checkInstallation.
 GECKOInstaller.install
 setRavenSolver('gurobi')
 

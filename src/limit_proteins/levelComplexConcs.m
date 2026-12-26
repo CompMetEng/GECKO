@@ -120,7 +120,7 @@ for c = 1:numel(families.complexes)
         e = ownedPos(n);
         level = perCopy * cplx.copies(owned(n));
         if isLevel(e)
-            if abs(values(e) - level) > 1e-8 + 1e-5 * abs(level)
+            if abs(values(e) - level) > 1e-5 * abs(level)
                 result.adjusted{end+1, 1} = enzymes{e}; %#ok<AGROW>
             end
             values(e) = level;

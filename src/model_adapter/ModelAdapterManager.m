@@ -72,7 +72,8 @@ classdef ModelAdapterManager
         
         function adapter = setDefault(adapterPath, addToMatlabPath)
             if nargin < 1 || isempty(adapterPath)
-                adapter = ModelAdapterManager.setGetDefault(adapterPath);
+                % No input, or an empty one, clears the default adapter.
+                adapter = ModelAdapterManager.setGetDefault([]);
                 return
             end
             if nargin < 2

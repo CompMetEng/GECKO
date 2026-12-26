@@ -4,7 +4,9 @@ function model = applyKcatConstraints(model,varargin)
 % Existing enzyme constraints are first removed (unless updateRxns is
 % provided), and new constraints are defined based on the content of
 % model.ec.kcat. When every kcat is 0, the existing constraints are removed
-% and no new ones are written.
+% and no new ones are written. An enzyme without a molecular weight (NaN in
+% model.ec.mw) gives a warning and is left out of the cost of its reactions;
+% the other enzymes of those reactions keep their constraint.
 %
 % Parameters
 % ----------
@@ -23,7 +25,9 @@ function model = applyKcatConstraints(model,varargin)
 %     isozymes. An identifier that is in both or in neither raises the
 %     error applyKcatConstraints:ambiguousReaction or
 %     applyKcatConstraints:unknownReaction. A logical vector or indices
-%     refer to model.rxns for light models.
+%     refer to model.rxns for light models. For full models, an identifier
+%     that is not in model.ec.rxns raises the error
+%     applyKcatConstraints:unknownReaction.
 %
 % Returns
 % -------
@@ -61,6 +65,11 @@ elseif isnumeric(updateRxns)
 elseif iscellstr(updateRxns) || ischar(updateRxns) || isstring(updateRxns)
     updateRxnsIds = convertCharArray(updateRxns);
     updateRxnsIds = updateRxnsIds(:);
+    if ~model.ec.geckoLight && ~all(ismember(updateRxnsIds,model.ec.rxns))
+        error('applyKcatConstraints:unknownReaction', ...
+            'The identifiers %s are not in model.ec.rxns.', ...
+            strjoin(updateRxnsIds(~ismember(updateRxnsIds,model.ec.rxns)),', '))
+    end
     if model.ec.geckoLight
         isCobra = ismember(updateRxnsIds,model.rxns);
         isEc    = ismember(updateRxnsIds,model.ec.rxns);
@@ -94,6 +103,19 @@ if all(model.ec.kcat==0)
     printOrange('WARNING: No kcat values are provided in model.ec.kcat, existing enzyme constraints are cleared and no new ones are written.\n');
 end
 
+%An enzyme without molecular weight is left out of the cost
+enzMW = model.ec.mw;
+noMW  = isnan(enzMW);
+if any(noMW)
+    usedNoMW = noMW(:) & full(any(model.ec.rxnEnzMat ~= 0,1)).';
+    if any(usedNoMW)
+        printOrange(['WARNING: ' num2str(sum(usedNoMW)) ' enzyme(s) have no molecular weight ' ...
+            'and are left out of the cost of their reactions: ' ...
+            strjoin(model.ec.enzymes(find(usedNoMW,10)),', ') '\n']);
+    end
+    enzMW(noMW) = 0;
+end
+
 %Clear existing incorporation of enzyme usage
 if ~model.ec.geckoLight
     protMetIdx = startsWith(model.mets,'prot_') & ~strcmp(model.mets,'prot_pool');
@@ -117,7 +139,7 @@ if ~model.ec.geckoLight
             newKcats(kcatFirst:kcatLast,2) = enzymes;
             newKcats(kcatFirst:kcatLast,3) = model.ec.rxnEnzMat(j,enzymes);
             newKcats(kcatFirst:kcatLast,4) = model.ec.kcat(j);
-            newKcats(kcatFirst:kcatLast,5) = model.ec.mw(enzymes);
+            newKcats(kcatFirst:kcatLast,5) = enzMW(enzymes);
             kcatFirst = kcatLast;
         end
     end
@@ -134,11 +156,9 @@ if ~model.ec.geckoLight
         [~,newKcats(:,1)] = ismember(model.ec.rxns(newKcats(:,1)),model.rxns);
         [~,newKcats(:,2)] = ismember(strcat('prot_',model.ec.enzymes(newKcats(:,2))),model.mets);
         linearIndices     = sub2ind(size(model.S),newKcats(:,2),newKcats(:,1));
-        %Two enzyme rows can map to the same prot_<accession> metabolite (distinct
-        %genes sharing one UniProt entry), giving a repeated linear index here. A
-        %plain indexed assignment on a repeated index keeps only the last value
-        %written, silently dropping the other enzyme's contribution instead of
-        %adding it, so accumulate per unique index instead.
+        %Add the values that map to one index, so that two columns for one
+        %accession (a model that mergeSharedEnzymes has not merged) give the sum
+        %and not the last value.
         [uniqueIndices,~,linearIndicesToUnique] = unique(linearIndices);
         summedValues = accumarray(linearIndicesToUnique,-newKcats(:,4));
         model.S(uniqueIndices) = summedValues; %Substrate = negative
@@ -158,7 +178,7 @@ else %GECKO light formulation, where prot_pool represents all usages
         % Multiply enzymes with their MW (they are then automatically
         % summed per reaction), and divide by their kcat, to get a vector
         % of MW/kcat values.
-        MWkcat = (model.ec.rxnEnzMat(ecIdx,:) * model.ec.mw) ./ model.ec.kcat(ecIdx);
+        MWkcat = (model.ec.rxnEnzMat(ecIdx,:) * enzMW) ./ model.ec.kcat(ecIdx);
         % If kcat was zero, MWkcat is Inf (or NaN without enzymes). An
         % isozyme row without any enzyme has MWkcat zero. Drop those
         % isozymes *before* selecting the cheapest one: including them in
@@ -167,7 +187,7 @@ else %GECKO light formulation, where prot_pool represents all usages
         % A row with a kcat that is not positive or an enzyme mass that is not
         % positive has no usable cost either.
         hasEnzyme = full(sum(model.ec.rxnEnzMat(ecIdx,:) ~= 0,2)) > 0;
-        enzMass   = full(model.ec.rxnEnzMat(ecIdx,:) * model.ec.mw);
+        enzMass   = full(model.ec.rxnEnzMat(ecIdx,:) * enzMW);
         validKcat = ~isinf(MWkcat) & ~isnan(MWkcat) & hasEnzyme & ...
             model.ec.kcat(ecIdx) > 0 & enzMass > 0;
         if any(validKcat)

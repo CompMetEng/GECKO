@@ -11,7 +11,9 @@
 % - Anaerobic conditions and protein content during kcat tuning:
 %   [matlab] make_model_anaerobic and change_protein_biomass name MATLAB
 %   functions, for instance in the project's code folder, which is added
-%   to the MATLAB path. Each takes the ecModel (and, for
+%   to the MATLAB path and put first on it when the function runs, so that
+%   a function of the same name in another project does not take its
+%   place. Each takes the ecModel (and, for
 %   change_protein_biomass, the protein content) and returns the ecModel.
 %
 % A project that needs other custom code can keep an adapter class and
@@ -71,6 +73,7 @@ classdef TomlAdapter < ModelAdapter
             % makeModelAnaerobic  Run the function named in [matlab] make_model_anaerobic.
             fun = hookName(obj, 'makeModelAnaerobic');
             if ~isempty(fun)
+                useCodeFolder(obj);
                 ecModel = feval(fun, ecModel);
             end
         end
@@ -79,6 +82,7 @@ classdef TomlAdapter < ModelAdapter
             % changeProteinBiomass  Run the function named in [matlab] change_protein_biomass.
             fun = hookName(obj, 'changeProteinBiomass');
             if ~isempty(fun)
+                useCodeFolder(obj);
                 ecModel = feval(fun, ecModel, Ptot);
             end
         end
@@ -89,6 +93,16 @@ function fun = hookName(obj, field)
 fun = '';
 if isfield(obj.params,'matlab') && isfield(obj.params.matlab, field)
     fun = obj.params.matlab.(field);
+end
+end
+
+function useCodeFolder(obj)
+% Put the code folder of this adapter's project first on the path, so that a
+% hook is the function of this project even when another project has a
+% function of the same name.
+codeFolder = fullfile(obj.params.path, 'code');
+if isfolder(codeFolder)
+    addpath(codeFolder);
 end
 end
 

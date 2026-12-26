@@ -20,7 +20,8 @@ function usageData = getEnzymeUsage(ecModel,fluxes,varargin)
 % ecModel : struct
 %     an ecModel (with ecModel.ec structure).
 % fluxes : double
-%     vector of fluxes, for instance sol.x.
+%     vector of fluxes, for instance sol.x; a row vector is read as a
+%     column.
 %
 % Name-Value Arguments
 % --------------------
@@ -80,6 +81,8 @@ zero = p.zero;
 if ecModel.ec.geckoLight
     error('This function does not work on GECKO light models.')
 end
+% The usages are columns, whatever the orientation of the fluxes that are given
+fluxes = fluxes(:);
 usageData.protID      = ecModel.ec.enzymes;
 concs                 = nan(numel(ecModel.ec.enzymes),1);
 nConcs                = min(numel(ecModel.ec.concs),numel(concs));

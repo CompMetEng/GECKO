@@ -5,7 +5,14 @@ function model = loadEcModel(varargin)
 % models/ecModel.yml in the directory specified as param.path in the
 % modelAdapter. Alternative files in the same folder can be loaded by
 % providing the appropriate filename. If loading models from other
-% locations, one can directly use readYAMLmodel.
+% locations, one can directly use readYAMLmodel, but then the model should be
+% passed through mergeSharedEnzymes, as a file can have the same UniProt
+% accession in several enzymes.
+%
+% An ecModel has one enzyme per UniProt accession. When the file lists an
+% accession more than once, the entries are merged with mergeSharedEnzymes
+% (model.ec.genes then holds the genes joined with ';', for example
+% 'G1;G2'), with the warning mergeSharedEnzymes:merged.
 %
 % An ecModel whose protein usage and pool reactions run in the GECKO 3
 % direction is upgraded in the loaded model with upgradeEcModel, with a
@@ -35,7 +42,7 @@ function model = loadEcModel(varargin)
 %
 % See also
 % --------
-% loadConventionalGEM, saveEcModel
+% loadConventionalGEM, saveEcModel, mergeSharedEnzymes
 
 p = parseRAVENargs(varargin, { ...
     'filename',     []; ...
@@ -78,6 +85,7 @@ if isfield(model, 'annotation') && isfield(model.annotation, 'gecko_format') ...
         'this GECKO reads format 4 and older. Update GECKO to load it.'], ...
         filename, model.annotation.gecko_format, writer)
 end
+model = mergeSharedEnzymes(model);
 [model, changed] = upgradeEcModel(model);
 if ~isempty(changed)
     warning('loadEcModel:upgraded', ['%s has %d protein usage and pool reactions in the GECKO 3 ' ...

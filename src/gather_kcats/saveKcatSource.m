@@ -9,7 +9,7 @@ function filename = saveKcatSource(model, kcatList, name, varargin)
 % their sources; use this function for a kcatList made in another way.
 %
 % The file is UTF-8 text. It starts with '#' header lines (source,
-% generator, parameters, data, kind, created), then a tab-separated table
+% generator, parameters, data, inputs, kind, created), then a tab-separated table
 % with the columns rxn, enzymes, substrate, kcat, log10_sd, source,
 % detail, ec_code and note, sorted by all columns from rxn onwards.
 % Left out are:
@@ -45,6 +45,10 @@ function filename = saveKcatSource(model, kcatList, name, varargin)
 % data : char
 %     version of the data the values come from, e.g. a BRENDA release
 %     (default: empty).
+% inputs : struct
+%     fingerprints of the model data the values are computed from (see
+%     kcatSourceInputs), written as compact JSON with sorted keys. A file
+%     without them is read as before (default: none).
 % kind : char
 %     'gathered' (default) or 'curated'.
 %
@@ -65,7 +69,7 @@ function filename = saveKcatSource(model, kcatList, name, varargin)
 % --------
 % kcatsFromBrenda, loadKcatSource, getEcRxnKeys
 
-names = {'modelAdapter','folder','generator','parameters','data','kind'};
+names = {'modelAdapter','folder','generator','parameters','data','inputs','kind'};
 checkOptions(varargin, names, 'saveKcatSource');
 p = parseRAVENargs(varargin, { ...
     'modelAdapter', []; ...
@@ -73,6 +77,7 @@ p = parseRAVENargs(varargin, { ...
     'generator',    'saveKcatSource'; ...
     'parameters',   struct(); ...
     'data',         ''; ...
+    'inputs',       struct(); ...
     'kind',         'gathered'});
 kind = validatestring(p.kind, {'gathered','curated'});
 name = char(name);
@@ -150,6 +155,9 @@ fprintf(fid, '# source: %s\n', name);
 fprintf(fid, '# generator: %s (GECKO %s)\n', cleanText(p.generator), geckoVersion());
 fprintf(fid, '# parameters: %s\n', kcatSourceJson(p.parameters));
 fprintf(fid, '# data: %s\n', cleanText(p.data));
+if ~isempty(fieldnames(p.inputs))
+    fprintf(fid, '# inputs: %s\n', kcatSourceJson(p.inputs));
+end
 fprintf(fid, '# kind: %s\n', kind);
 fprintf(fid, '# created: %s\n', char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss''Z''')));
 fprintf(fid, 'rxn\tenzymes\tsubstrate\tkcat\tlog10_sd\tsource\tdetail\tec_code\tnote\n');

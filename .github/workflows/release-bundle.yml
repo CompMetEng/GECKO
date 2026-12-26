@@ -1,0 +1,113 @@
+name: Release packages
+
+# Step 2 of a release: runs when a new version.txt reaches main, that is when the pull request of
+# release/<version> is merged. Creates the draft release of that version with
+#   GECKO-<version>-full.zip   the repository with the BRENDA files, so that GECKO runs without a
+#                              download
+#   GECKO-<version>.mltbx      the MATLAB Add-On, with the same files. It is built only when the
+#                              identifier of the Add-On on MATLAB File Exchange is given: as the input
+#                              addon_identifier of a manual start, or as the repository variable
+#                              ADDON_IDENTIFIER (Settings, Secrets and variables, Actions, Variables).
+#                              The input takes precedence.
+# Publish the draft after both files are attached (MATLAB File Exchange takes the .mltbx that is
+# attached when the release is published). GitHub creates the tag when the draft is published.
+# To build the files again, start the workflow by hand on main, or on the tag of a release.
+on:
+  push:
+    branches: [main]
+    paths: [version.txt]
+  workflow_dispatch:
+    inputs:
+      addon_identifier:
+        description: Identifier of the Add-On on MATLAB File Exchange (replaces the variable ADDON_IDENTIFIER; leave empty to use the variable)
+        required: false
+        default: ''
+
+permissions:
+  contents: write   # create the draft release and upload the packages
+
+jobs:
+  packages:
+    name: Build the full ZIP and the Add-On
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ADDON_IDENTIFIER: ${{ github.event.inputs.addon_identifier || vars.ADDON_IDENTIFIER }}
+    steps:
+      - name: Checkout GECKO
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # with the tags
+
+      - name: Create or update the draft release
+        run: |
+          set -euo pipefail
+          stop() { echo "::error::$1"; exit 1; }
+          [ -f version.txt ] || stop "This commit has no version.txt, so it is not a release. Start the workflow on main or on a tag."
+          TAG=$(cat version.txt)
+          # not VERSION: the start script of MATLAB sets that one to the version of the operating system
+          {
+            echo "TAG=$TAG"
+            echo "ADDON_VERSION=$(grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' version.txt)"
+            echo "PACKAGE=$RUNNER_TEMP/GECKO-$TAG-full"
+          } >> "$GITHUB_ENV"
+          if git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            [ "$(git rev-parse "$TAG^{commit}")" = "$GITHUB_SHA" ] || stop "The release $TAG exists for another commit."
+            exit 0
+          fi
+          python3 .github/scripts/changelog.py section "$TAG" > "$RUNNER_TEMP/notes.md"
+          options=(--draft --target "$GITHUB_SHA" --title "GECKO $TAG" --notes-file "$RUNNER_TEMP/notes.md")
+          if [[ "$TAG" == *[a-z]* ]]; then options+=(--prerelease); fi
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" "${options[@]}"
+          else
+            gh release create "$TAG" "${options[@]}"
+          fi
+
+      - name: Copy the repository to the package folder
+        run: git archive --prefix="GECKO-$TAG-full/" HEAD | tar -x -C "$RUNNER_TEMP"
+
+      - name: Checkout RAVEN
+        uses: actions/checkout@v5
+        with:
+          repository: CompMetEng/RAVEN
+          ref: main
+          path: RAVEN
+
+      - name: Set up MATLAB
+        uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2024b
+
+      - name: Add the BRENDA files
+        uses: matlab-actions/run-command@v3
+        with:
+          command: |
+            addpath(genpath(fullfile(pwd, 'RAVEN', 'src')));
+            addpath(genpath(fullfile(getenv('PACKAGE'), 'src')));
+            folder = fetchBrendaAsset({'kcat.tsv', 'sa.tsv', 'mw.tsv', 'measurements.tsv', 'sequences.fasta', 'substrates.tsv', 'kcatCombineParams.tsv'});
+            assert(startsWith(folder, getenv('PACKAGE')), 'the BRENDA files are in %s', folder);
+            delete(fullfile(folder, '*.gz'));
+
+      - name: Build GECKO-<tag>-full.zip
+        run: cd "$RUNNER_TEMP" && zip -r -y -q "GECKO-$TAG-full.zip" "GECKO-$TAG-full"
+
+      - name: Note that the Add-On is skipped
+        if: env.ADDON_IDENTIFIER == ''
+        run: echo "::warning::No Add-On identifier is given (input addon_identifier or variable ADDON_IDENTIFIER), so no Add-On (.mltbx) is built; only the full ZIP is attached."
+
+      - name: Package the Add-On
+        if: env.ADDON_IDENTIFIER != ''
+        uses: matlab-actions/run-command@v3
+        with:
+          command: |
+            addpath('.github/scripts');
+            package_addon(getenv('PACKAGE'), getenv('ADDON_VERSION'), fullfile(getenv('RUNNER_TEMP'), ['GECKO-' getenv('TAG') '.mltbx']), getenv('ADDON_IDENTIFIER'));
+
+      - name: Attach the packages to the draft release
+        run: |
+          set -euo pipefail
+          files=("$RUNNER_TEMP/GECKO-$TAG-full.zip")
+          if [ -f "$RUNNER_TEMP/GECKO-$TAG.mltbx" ]; then files+=("$RUNNER_TEMP/GECKO-$TAG.mltbx"); fi
+          gh release upload "$TAG" "${files[@]}" --clobber

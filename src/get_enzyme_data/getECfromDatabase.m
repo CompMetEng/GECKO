@@ -37,6 +37,12 @@ function model = getECfromDatabase(model, varargin)
 % model : struct
 %     ecModel with populated model.ec.eccodes.
 %
+% Notes
+% -----
+% The EC numbers of an enzyme are looked up with all the genes of its entry in
+% model.ec.genes (for example 'G1;G2'), and every distinct EC number is
+% listed once.
+%
 % Examples
 % --------
 %     % optional arguments may be given positionally or as name-value pairs:
@@ -73,7 +79,12 @@ if islogical(ecRxns) && isempty(ecRxns)
 end
 
 rxnEnzMat = model.ec.rxnEnzMat;
-genes = modelAdapter.getUniprotCompatibleGenes(model.ec.genes);
+% An enzyme with several genes (an entry such as 'G1;G2') is looked up with
+% all of its genes
+[ecGenes,ecGenesEnz] = splitEcGenes(model.ec.genes);
+genes = modelAdapter.getUniprotCompatibleGenes(ecGenes);
+keggGenes = modelAdapter.getKeggCompatibleGenes(ecGenes);
+genesOfEnz = accumarray(ecGenesEnz,(1:numel(ecGenesEnz)).',[numel(model.ec.genes) 1],@(x) {x});
 
 data    = loadDatabases('both', modelAdapter);
 uniprot = data.uniprot;
@@ -82,10 +93,19 @@ kegg    = data.kegg;
 modelGenes = modelAdapter.getUniprotIDsFromTable(model.genes);
 DBgenesUniprot  = data.uniprot.genes;
 if ~isequal(modelGenes,model.genes)
+    % Each kept entry is named by all the model genes that the table maps
+    % to it, one per column, so that several genes can share one entry.
     [Lia,Locb] = ismember(modelGenes,uniprot.ID);
-    DBgenesUniprot(Locb(Lia)) = model.genes(Lia);
     keepEntry = unique(Locb(Lia));
-    DBgenesUniprot = DBgenesUniprot(keepEntry);
+    [~,keptRow] = ismember(Locb(Lia),keepEntry);
+    mappedGenes = model.genes(Lia);
+    namesPerEntry = repmat({''},numel(keepEntry),1);
+    nameCount = zeros(numel(keepEntry),1);
+    for k = 1:numel(mappedGenes)
+        nameCount(keptRow(k)) = nameCount(keptRow(k)) + 1;
+        namesPerEntry{keptRow(k),nameCount(keptRow(k))} = mappedGenes{k};
+    end
+    DBgenesUniprot = [namesPerEntry, DBgenesUniprot(keepEntry,2:end)];
 else
     keepEntry = true(numel(DBgenesUniprot),1);
 end
@@ -115,7 +135,9 @@ end
 PB = progressReport(numel(selectedIdx), 'Assigning EC numbers from database');
 for i = selectedIdx.'
     PB.count;
-    gns = genes(rxnEnzMat(i,:).');
+    geneRows = vertcat(genesOfEnz{find(rxnEnzMat(i,:))});
+    gns = genes(geneRows);
+    keggGns = keggGenes(geneRows);
     if ~isempty(gns)
         %Find match in Uniprot:
         [new_EC,multGenes] = findECInDB(gns,DBecNumUniprot,DBMWUniprot,geneIndexUniprot,geneHashMapUniprot);
@@ -127,9 +149,10 @@ for i = selectedIdx.'
         end
         if ~isempty(kegg) && (isempty(new_EC) || endsWith(new_EC,'-'))
             %Find match in KEGG
-            [new_EC_kegg,multGenes] = findECInDB(gns,DBecNumKEGG,DBMWKEGG,geneIndexKEGG,geneHashMapKEGG);
+            [new_EC_kegg,multGenesKEGG] = findECInDB(keggGns,DBecNumKEGG,DBMWKEGG,geneIndexKEGG,geneHashMapKEGG);
             if ~isempty(new_EC_kegg)
                 DBase    = 'kegg';
+                multGenes = multGenesKEGG;
                 if ~isempty(multGenes{1})
                     multGenes{3} = DBase;
                 end

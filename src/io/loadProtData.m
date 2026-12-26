@@ -21,7 +21,8 @@ function protData = loadProtData(replPerCond, varargin)
 %     path to file with proteomics data, where protein levels are in
 %     mg/gDCW (default reads data/proteomics.tsv as specified in
 %     modelAdapter). Alternatively, protDataFile can be a protData structure
-%     that was previously made by loadProtData.
+%     that was previously made by loadProtData; the sum of replPerCond must
+%     then equal the number of columns of its abundances.
 % filterData : logical
 %     whether abundances should be filtered. If false, minVal, maxRSD,
 %     maxMissing, cutLowest and addStdevs are not considered, and
@@ -29,9 +30,10 @@ function protData = loadProtData(replPerCond, varargin)
 % modelAdapter : ModelAdapter
 %     a loaded model adapter (default: the current default model adapter).
 % minVal : double
-%     minimum mean protein measurement per condition; proteins with a lower
-%     mean abundance are discarded (set to NaN) for that condition (default
-%     0, i.e. no lower threshold).
+%     minimum abundance per condition, compared with the mean of the
+%     replicates plus addStdevs standard deviations; proteins with a lower
+%     value are discarded (set to NaN) for that condition (default 0, i.e.
+%     no lower threshold).
 % maxRSD : double
 %     maximum relative standard deviation (RSD, the standard deviation
 %     across replicates divided by their mean) allowed per condition;
@@ -46,8 +48,9 @@ function protData = loadProtData(replPerCond, varargin)
 %     indicated in replPerCond), maxMissing can also be a vector of the
 %     same length as replPerCond, with individual values per condition.
 % cutLowest : double
-%     percentage of lowest mean values per condition to be discarded (not
-%     considering NaN values) (default 5).
+%     percentage of the lowest values per condition to be discarded, where a
+%     value is the mean of the replicates plus addStdevs standard deviations
+%     (not considering NaN values) (default 5).
 % addStdevs : double
 %     how many standard deviations should be added to the mean value of
 %     each protein measurement across replicates, broadening the confidence
@@ -77,6 +80,11 @@ function protData = loadProtData(replPerCond, varargin)
 % - uniprotIDs : cell array with Uniprot IDs matching protData.abundances.
 % - abundances : matrix of proteomics data, where each column contains mean abundances per condition.
 %
+% A cell of the file that is empty or one of NA, na, NaN and #VALUE! is read
+% as not measured. Any other cell that is not a number raises the error
+% loadProtData:invalidCell, which names the row and the column and mentions
+% decimal commas when the cell has one.
+%
 % A protein that is not measured in a condition is NaN in abundances and
 % leaves the usage of its enzyme drawing from the protein pool (see
 % fillEnzConcs and constrainEnzConcs).
@@ -92,7 +100,7 @@ function protData = loadProtData(replPerCond, varargin)
 % --------
 % loadFluxData
 
-p = parseRAVENargs(varargin, { ...
+defaults = { ...
     'protDataFile', []; ...
     'filterData',   true; ...
     'modelAdapter', []; ...
@@ -101,7 +109,13 @@ p = parseRAVENargs(varargin, { ...
     'maxMissing',   2/3; ...
     'cutLowest',    5; ...
     'addStdevs',    1; ...
-    'zerosAsMeasured', false});
+    'zerosAsMeasured', false};
+p = parseRAVENargs(varargin, defaults);
+for i = 1:size(defaults, 1)
+    if isempty(p.(defaults{i,1}))
+        p.(defaults{i,1}) = defaults{i,2};
+    end
+end
 protDataFile = p.protDataFile;
 filterData   = p.filterData;
 modelAdapter = p.modelAdapter;
@@ -111,9 +125,6 @@ maxMissing   = p.maxMissing;
 cutLowest    = p.cutLowest;
 addStdevs    = p.addStdevs;
 zerosAsMeasured = p.zerosAsMeasured;
-if isempty(zerosAsMeasured)
-    zerosAsMeasured = false;
-end
 
 if isempty(modelAdapter)
     modelAdapter = ModelAdapterManager.getDefault();
@@ -129,7 +140,7 @@ end
 
 format = '%s';
 for i=1:sum(replPerCond)
-    format = [format ' %f'];
+    format = [format ' %s'];
 end
 if ~isstruct(protDataFile)
     checkFileExistence(protDataFile);
@@ -143,13 +154,18 @@ if ~isstruct(protDataFile)
               protDataFile, nHeaderCols, sum(replPerCond), sum(replPerCond)+1)
     end
     frewind(fID);
-    protDataRaw = textscan(fID,format,'Delimiter','\t','HeaderLines',1,'TreatAsEmpty',{'NA','na','NaN','#VALUE!'});
-    uniprotIDs  = protDataRaw{1};
-    abundances  = cell2mat(protDataRaw(2:end));
+    protDataRaw = textscan(fID,format,'Delimiter','\t','HeaderLines',1);
     fclose(fID);
+    uniprotIDs  = protDataRaw{1};
+    abundances  = parseAbundanceCells(protDataRaw(2:end), uniprotIDs, protDataFile);
 else
     uniprotIDs  = protDataFile.uniprotIDs;
     abundances  = protDataFile.abundances;
+    if size(abundances,2) ~= sum(replPerCond)
+        error('loadProtData:replicateMismatch', ...
+              'The protData structure has %d columns of abundances but replPerCond sums to %d.', ...
+              size(abundances,2), sum(replPerCond))
+    end
 end
 
 % An abundance of 0 is not measured unless zerosAsMeasured is true
@@ -222,3 +238,28 @@ protData.abundances = filtAbund(notAllNan,:);
 protData.uniprotIDs = uniprotIDs(notAllNan);
 end
 
+function abundances = parseAbundanceCells(columns, uniprotIDs, file)
+% Number matrix of the replicate columns of a proteomics file, read as text.
+% Rows that are shorter than the header are completed with empty cells.
+nRows = numel(uniprotIDs);
+abundances = nan(nRows, numel(columns));
+for j = 1:numel(columns)
+    cells = strtrim(columns{j});
+    cells(end+1:nRows, 1) = {''};
+    values = str2double(cells);
+    missing = ismember(cells, {'NA','na','NaN','#VALUE!',''}) | strcmpi(cells, 'nan');
+    hasComma = contains(cells, ',');
+    bad = ~missing & (hasComma | isnan(values) | imag(values) ~= 0);
+    if any(bad)
+        row = find(bad, 1);
+        hint = '';
+        if hasComma(row)
+            hint = ' A decimal comma is not accepted; use a decimal point.';
+        end
+        error('loadProtData:invalidCell', ['Row %d (UniProt ID %s), column %d of %s: ''%s'' is not a ' ...
+            'number and not one of NA, na, NaN, #VALUE! or empty.%s'], row, uniprotIDs{row}, j + 1, file, cells{row}, hint)
+    end
+    values(missing) = NaN;
+    abundances(:, j) = values;
+end
+end

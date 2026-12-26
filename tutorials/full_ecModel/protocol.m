@@ -18,12 +18,12 @@
 %% Installation
 % Install RAVEN (https://raven-docs.readthedocs.io/en/latest/installation/raven.html)
 % and GECKO (https://gecko-docs.readthedocs.io/en/latest/installation/),
-% for example as MATLAB Add-Ons. The script runs with GLPK, the solver
-% that RAVEN includes; setRavenSolver('gurobi') selects Gurobi when it is
-% installed.
-checkRaven; % On RAVEN 2, run checkInstallation.
+% for example as MATLAB Add-Ons. RAVEN uses the solver Gurobi when it is
+% installed and has a licence, and HiGHS otherwise; setRavenSolver selects
+% another solver.
 
-% GECKOInstaller adds the GECKO folders to the MATLAB path. It is in the
+% GECKOInstaller runs checkRaven, which sets up RAVEN and tests the
+% solvers, and adds the GECKO folders to the MATLAB path. It is in the
 % GECKO root folder.
 GECKOInstaller.install
 
@@ -36,7 +36,8 @@ GECKOInstaller.install
 %createGECKOproject('name', 'ecYeastGEM', 'path', pwd);
 
 % model_adapter.toml of this project sets, among others:
-% - conv_gem: the starting GEM, yeast-GEM 8.6.2 in models/yeast-GEM.yml;
+% - conv_gem: the starting GEM in models/yeast-GEM.yml, yeast-GEM release
+%   9.1.2;
 % - org_name, c_source (r_1714, glucose exchange), bio_rxn (r_4041,
 %   biomass) and enzyme_comp (cytoplasm);
 % - sigma, p_tot, f and gr_exp for the protein pool and the target growth
@@ -49,7 +50,8 @@ GECKOInstaller.install
 %   the section on kcat sources);
 % - [evotune]: the settings of the advanced kcat tuning;
 % - [matlab]: anaerobicModel_GECKO in the code folder, which the advanced
-%   kcat tuning calls for anaerobic conditions.
+%   kcat tuning calls for anaerobic conditions. It applies the anaerobic
+%   environment of yeast-GEM, data/conditions/anaerobic.yml.
 % The same file configures geckopy, the Python version of GECKO.
 % src/model_adapter/adapterParameters.tsv lists every key and its default.
 
@@ -210,8 +212,8 @@ saveEcModel(ecModel,'ecYeastGEM_stage_untuned.yml');
 % by 10, and repeats this until the model reaches gr_exp. When the model
 % already reaches gr_exp, it changes no kcat. tunedKcats lists each changed
 % reaction with its kcat before and after tuning, and the source of the
-% kcat before tuning. ec.notes of a tuned reaction records the kcat and
-% the source before tuning.
+% kcat before tuning. ec.source of a tuned reaction keeps that
+% source and gains the tuning method and the kcat before tuning.
 [ecModel, tunedKcats] = sensitivityTuning(ecModel);
 struct2table(tunedKcats)
 
@@ -297,27 +299,34 @@ ecModel = setProtPoolSize(ecModel,'Ptot',fluxData.Ptot(1),'f',f,'sigma',sigma);
 % the measured value.
 ecModel = constrainFluxData(ecModel,'fluxData',fluxData,'condition',1,'maxMinGrowth','max','looseStrictFlux','loose');
 sol = solveLP(ecModel);
-fprintf('Growth rate with proteomics: %f /hour; measured: %f /hour.\n', sol.f, fluxData.grRate(1))
+% The ecModel has no solution with these bounds (stat is 1 for an optimal
+% solution). The measured concentration of P37299, a subunit of complex III,
+% limits respiration, so the model cannot make the ATP that the
+% non-growth-associated maintenance reaction r_4046 requires.
+fprintf('Status of the ecModel with proteomics: %d.\n', sol.stat)
 
-% When the model does not reach the measured growth rate, the enzyme
-% concentrations, the kcats, the protein pool or the exchange fluxes limit
-% growth. flexibilizeEnzConcs raises the bound of the enzyme that limits
-% growth most by foldChange, and repeats this until the model reaches the
-% measured growth rate. ec.concs is not changed. relaxProteomicsGreedy and
-% relaxEnzConcs are other methods (guide page "Relax proteomics
-% constraints").
-[ecModel, flexEnz] = flexibilizeEnzConcs(ecModel,'expGrowth',fluxData.grRate(1),'foldChange',10);
-% flexEnz lists the relaxed enzymes, ordered by the fold change of their
-% bound, from high to low.
-struct2table(flexEnz)
-sol = solveLP(ecModel);
-fprintf('Growth rate after flexibilizeEnzConcs: %f /hour.\n', sol.f)
-
-% The conventional GEM with the same exchange bounds shows whether the
-% network itself reaches the measured growth rate.
+% The conventional GEM with the same exchange bounds gives the highest
+% growth rate that the network itself reaches, below the measured one.
 modelFlux = constrainFluxData(model,'fluxData',fluxData,'condition',1,'maxMinGrowth','max','looseStrictFlux','loose');
 sol = solveLP(modelFlux);
-fprintf('Growth rate of the conventional GEM: %f /hour.\n', sol.f)
+targetGrowth = floor(sol.f*1e4)/1e4;
+fprintf('Growth rate of the conventional GEM: %f /hour; measured: %f /hour.\n', sol.f, fluxData.grRate(1))
+
+% When the model does not reach a growth rate, the enzyme concentrations,
+% the kcats, the protein pool or the exchange fluxes limit growth.
+% relaxEnzConcs raises the bounds of the measured enzymes by the smallest
+% sum of fold changes with which the model reaches the growth rate, also
+% when the model has no solution before. ec.concs is not changed.
+% flexibilizeEnzConcs and relaxProteomicsGreedy relax one enzyme at a time,
+% and flexibilizeEnzConcs needs a model with a solution (guide page "Relax
+% proteomics constraints").
+[ecModel, flexEnz] = relaxEnzConcs(ecModel,'expGrowth',targetGrowth);
+% flexEnz lists the relaxed enzymes, ordered by the fold change of their
+% bound, from high to low. A high fold change can point to a kcat that is
+% too low or to a protein that is measured with a low yield.
+struct2table(flexEnz)
+sol = solveLP(ecModel);
+fprintf('Growth rate after relaxEnzConcs: %f /hour.\n', sol.f)
 
 saveEcModel(ecModel,'ecYeastGEM_stage_proteomics.yml');
 
@@ -411,6 +420,7 @@ fclose(fID);
 
 % plotEcFVA plots the cumulative distribution of the flux ranges of the
 % three models.
+figure
 plotEcFVA(minFlux,maxFlux);
 saveas(gca,fullfile(params.path,'output','ecFVA.pdf'))
 

@@ -127,6 +127,121 @@ function testEcModelFormat_tc0099(testCase)
     verifyEqual(testCase, report.status(contains(report.note, 'newer.yml')), {'failed'})
 end
 
+function testUpgradeGECKOprojectRelativePath_tc0994(testCase)
+    % The project is given as a relative path, with and without a trailing
+    % separator, from its parent folder. The script row is run.m:1 in both
+    % forms, and with 'dryRun', false the ecModel file goes to
+    % legacy/<date>/models/ecModel.yml, keeping its place in the project.
+    [model, ~, project] = buildProject();
+    testCase.addTeardown(@() rmdir(project, 's'))
+    mkdir(fullfile(project, 'models'));
+    writeYAMLmodel(gecko3(model), fullfile(project, 'models', 'ecModel.yml'));
+    writeLines(fullfile(project, 'run.m'), {'u = enzymeUsage(ecModel);'});
+    here = pwd;
+    restore = onCleanup(@() cd(here));
+    [parent, name] = fileparts(project);
+    cd(parent)
+    for form = {name, [name filesep]}
+        report = upgradeGECKOproject(form{1});
+        verifyEqual(testCase, report.note(strcmp(report.step, 'script')), ...
+            {'run.m:1: enzymeUsage -> getEnzymeUsage'})
+    end
+    upgradeGECKOproject(name, 'dryRun', false);
+    legacy = fullfile(project, 'legacy', char(datetime('now', 'Format', 'yyyy-MM-dd')));
+    verifyTrue(testCase, isfile(fullfile(legacy, 'models', 'ecModel.yml')))
+    verifyTrue(testCase, isfile(fullfile(project, 'models', 'ecModel.yml')))
+    clear restore
+end
+
+function testUpgradeGECKOprojectLineNumbers_tc0995(testCase)
+    % run.m has a call of enzymeUsage on line 5, after three empty lines;
+    % the row says line 5 (the empty lines count), and a call of the
+    % replaced getKcatAcrossIsozymes on line 6 is listed too.
+    project = tempname; mkdir(project);
+    testCase.addTeardown(@() rmdir(project, 's'))
+    fid = fopen(fullfile(project, 'run.m'), 'w');
+    fprintf(fid, 'x = 1;\n\n\n\nu = enzymeUsage(x);\nm = getKcatAcrossIsozymes(x);\n');
+    fclose(fid);
+    report = upgradeGECKOproject(project);
+    verifyEqual(testCase, report.note(strcmp(report.step, 'script')), ...
+        {'run.m:5: enzymeUsage -> getEnzymeUsage'; ...
+        'run.m:6: getKcatAcrossIsozymes -> fillKcatsFromIsozymes'})
+end
+
+function testUpgradeGECKOprojectFailedWriteKeepsEcModel_tc0996(testCase)
+    % The upgraded ecModel is written next to the original, which is moved
+    % only afterwards. A writer that fails leaves models/ecModel.yml as it
+    % was, nothing in legacy/ and no .new.yml file.
+    [model, ~, project] = buildProject();
+    testCase.addTeardown(@() rmdir(project, 's'))
+    mkdir(fullfile(project, 'models'));
+    file = fullfile(project, 'models', 'ecModel.yml');
+    writeYAMLmodel(gecko3(model), file);
+    before = fileread(file);
+    stub = tempname; mkdir(stub);
+    fid = fopen(fullfile(stub, 'writeYAMLmodel.m'), 'w');
+    fprintf(fid, 'function writeYAMLmodel(~, ~)\nerror(''test:diskFull'', ''disk full'');\nend\n');
+    fclose(fid);
+    testCase.addTeardown(@() rmdir(stub, 's'))
+    addpath(stub);
+    testCase.addTeardown(@() rmpath(stub))
+    verifyError(testCase, @() upgradeGECKOproject(project, 'dryRun', false), 'test:diskFull')
+    verifyEqual(testCase, fileread(file), before)
+    verifyFalse(testCase, isfolder(fullfile(project, 'legacy')))
+    left = dir(fullfile(project, 'models', '*.yml'));
+    verifyEqual(testCase, {left.name}, {'ecModel.yml'})
+end
+
+function testCreateGECKOprojectIsCurrentLayout_tc0997(testCase)
+    % A project from createGECKOproject has project_format = 4: the upgrade
+    % lists no step for it.
+    here = pwd;
+    restore = onCleanup(@() cd(here));
+    root = tempname; mkdir(root);
+    testCase.addTeardown(@() rmdir(root, 's'))
+    createGECKOproject('name', 'newProject', 'path', root);
+    cd(here)
+    report = upgradeGECKOproject(fullfile(root, 'newProject'));
+    verifyEqual(testCase, height(report), 0)
+    params = loadAdapterParams(fullfile(root, 'newProject'));
+    verifyEqual(testCase, params.projectFormat, 4)
+    clear restore
+end
+
+function testUpgradeKeepsOneCopyOfOkpKcats_tc1080(testCase)
+    % The stored result of an OKP job becomes a source file, and the files of
+    % the job go to legacy. So do the files of a tagged query that has its
+    % source file. A job that is not fetched stays.
+    [model, ~, project] = buildProject();
+    delete(fullfile(project, 'data', 'customKcats.tsv'))
+    copyfile(fullfile(findGECKOroot, 'test', 'unit_tests', 'ecTestGEM', 'TestGEMAdapter.m'), project);
+    model.metSmiles = repmat({''}, numel(model.mets), 1);
+    model.metSmiles(strcmp(model.mets, 'm1c')) = {'C(C1C)O'};
+    data = fullfile(project, 'data');
+    mkdir(fullfile(data, 'kcats'));
+    writeLines(fullfile(data, 'OKP_output_catapro.csv'), { ...
+        'kcat (1/s),Source kcat,Extra Info kcat,Protein Sequence,Substrate', ...
+        '12.5,Prediction from CataPro,,MRAL,C(C1C)O'});
+    writeLines(fullfile(data, 'OKP_job_catapro.txt'), {'jobId: a', 'method: CataPro', 'resultOf: a'});
+    writeLines(fullfile(data, 'OKP.csv'), {'input'});
+    writeLines(fullfile(data, 'OKP_output_catapro__query.csv'), {'x'});
+    writeLines(fullfile(data, 'OKP_job_catapro__query.txt'), {'jobId: b', 'method: CataPro'});
+    writeLines(fullfile(data, 'kcats', 'okp_catapro__query.tsv'), {'x'});
+    writeLines(fullfile(data, 'OKP_job_unikp.txt'), {'jobId: c', 'method: UniKP'});
+
+    dry = upgradeGECKOproject(project);
+    verifyEqual(testCase, dry.status(strcmp(dry.step, 'OKP files')), {'to do'})
+    verifyEqual(testCase, numel(dir(fullfile(data, 'OKP*'))), 6)
+    done = upgradeGECKOproject(project, 'dryRun', false, 'ecModel', model);
+    okp = ismember(done.step, {'predictions', 'OKP files'});
+    verifyEqual(testCase, unique(done.status(okp)), {'done'})
+    verifyTrue(testCase, isfile(fullfile(data, 'kcats', 'okp_catapro.tsv')))
+    left = dir(fullfile(data, 'OKP*'));
+    verifyEqual(testCase, {left.name}, {'OKP_job_unikp.txt'})
+    verifyEqual(testCase, numel(dir(fullfile(project, 'legacy', '**', 'OKP*'))), 5)
+    verifyEqual(testCase, height(upgradeGECKOproject(project)), 0)
+end
+
 function old = gecko3(model)
     % The model as GECKO 3 defined it: usage and pool exchange reversed.
     r = startsWith(model.rxns, 'usage_prot_') | strcmp(model.rxns, 'prot_pool_exchange');

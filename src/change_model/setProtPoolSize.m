@@ -31,7 +31,8 @@ function model = setProtPoolSize(model, varargin)
 % Notes
 % -----
 % A model without a prot_pool_exchange reaction raises the error
-% setProtPoolSize:noPoolExchange.
+% setProtPoolSize:noPoolExchange. A Ptot, f or sigma that is negative or NaN
+% raises setProtPoolSize:invalidValue; Inf removes the limit.
 %
 % Examples
 % --------
@@ -68,6 +69,14 @@ if isempty(f)
 end
 if isempty(Ptot)
     Ptot = modelAdapter.getParameters().Ptot;
+end
+
+if ~all([numel(Ptot) numel(f) numel(sigma)] == 1) || ...
+        ~(Ptot >= 0 && f >= 0 && sigma >= 0 && Ptot*f*sigma >= 0)
+    error('setProtPoolSize:invalidValue', ...
+        ['Ptot (%s), f (%s) and sigma (%s) must each be one number that is 0 or higher, and ' ...
+        'their product must be a number, so an infinite value cannot be combined with 0.'], ...
+        num2str(Ptot), num2str(f), num2str(sigma))
 end
 
 poolIdx = strcmp(model.rxns, 'prot_pool_exchange');

@@ -14,12 +14,12 @@ The **GECKO** toolbox enhances a **G**enome-scale model to account for **E**nzym
 
 GECKO is written in MATLAB. Its Python port, [geckopy](https://github.com/CompMetEng/geckopy), reads and writes the same ecModel YAML files, and the two toolboxes are kept in step by a [parity ledger](https://github.com/CompMetEng/raven-gecko-parity). The documentation covers both.
 
-This is GECKO **4.0.0b3**. For the changes from GECKO 3, see [GECKO 3 → GECKO 4](https://gecko-docs.readthedocs.io/en/latest/gecko3-to-gecko4.html); for the differences between GECKO and geckopy, see [GECKO vs. geckopy](https://gecko-docs.readthedocs.io/en/latest/gecko-to-geckopy.html).
+This is GECKO **4.0.0**. For the changes from GECKO 3, see [GECKO 3 → GECKO 4](https://gecko-docs.readthedocs.io/en/latest/gecko3-to-gecko4.html); for the differences between GECKO and geckopy, see [GECKO vs. geckopy](https://gecko-docs.readthedocs.io/en/latest/gecko-to-geckopy.html).
 
 ## Get started
 
 1. Install GECKO as described in the [installation instructions](https://gecko-docs.readthedocs.io/en/latest/installation/).
-2. Follow [Getting started](https://gecko-docs.readthedocs.io/en/latest/guide/getting-started.html) and [Building an ecModel](https://gecko-docs.readthedocs.io/en/latest/guide/building-ec-model.html) in the guide, or open `tutorials/full_ecModel/protocol.m` or `tutorials/light_ecModel/protocol.m` in MATLAB. Each script reconstructs and analyses an ecModel step by step, in its _full_ or _light_ form ([GECKO light](https://gecko-docs.readthedocs.io/en/latest/guide/gecko-light.html)), and complements the [Nature Protocols](https://doi.org/10.1038/s41596-023-00931-7) paper.
+2. Follow [Build an ecModel](https://gecko-docs.readthedocs.io/en/latest/guide/first-ecmodel.html) and [Choose the ecModel structure](https://gecko-docs.readthedocs.io/en/latest/guide/ecmodel-structure.html) in the guide, or open `tutorials/full_ecModel/protocol.m` or `tutorials/light_ecModel/protocol.m` in MATLAB. Each script reconstructs and analyses an ecModel step by step, in its _full_ or _light_ form ([Full or light ecModel](https://gecko-docs.readthedocs.io/en/latest/guide/ecmodel-structure.html#full-or-light-ecmodel)), and complements the [Nature Protocols](https://doi.org/10.1038/s41596-023-00931-7) paper.
 
 ## Documentation and support
 

@@ -6,9 +6,11 @@ function [model, rxnsMissingGPR, standardMW, standardKcat, rxnsNoKcat] = getStan
 %
 % Calculates a standard kcat and standard molecular weight (MW) that can be
 % used to apply enzyme constraints to reactions without any associated
-% enzymes. Such reactions have either an empty model.grRules field, or they
-% have no match in model.ec.rxns (which can be the case if the genes in the
-% model.grRules field could not be mapped to enzymes). This is done by
+% enzymes. Such reactions have either an empty model.grRules field, they
+% have no match in model.ec.rxns, or all their rows in model.ec have no
+% enzyme (the last two happen when the genes in the model.grRules field
+% could not be mapped to enzymes). A row without an enzyme is removed when
+% its reaction gets the standard pseudoenzyme. This is done by
 % adding those reactions to model.ec, assigning a "standard" pseudoenzyme
 % with the standard MW (median of all proteins in the organism) and standard
 % kcat (median from all kcat, or subsystem specific kcat).
@@ -32,8 +34,9 @@ function [model, rxnsMissingGPR, standardMW, standardKcat, rxnsNoKcat] = getStan
 % had already been associated with.
 %
 % Any pre-existing standard kcat assignments (the entries of model.ec.source
-% whose origin is 'standard' and that have no tuning status) are removed when
-% applying this function.
+% whose origin is 'standard' and that have no tuning status) are removed
+% first, before the medians are calculated and before reactions are
+% selected, so that a second call gives the model of the first call.
 %
 % Parameters
 % ----------
@@ -110,6 +113,30 @@ end
 
 databases = loadDatabases('uniprot', modelAdapter);
 
+% Remove the standard kcat assignment of an earlier call before anything is
+% counted or added, so that a second call gives the model of the first.
+% A row with a tuning status was changed on purpose and is kept.
+oldSource = parseKcatSource(model.ec.source);
+oldStandardEnz = find(strcmp({oldSource.origin}, 'standard') & cellfun(@isempty, {oldSource.tuned}));
+oldStandardEnz = oldStandardEnz(:);
+if ~isempty(oldStandardEnz)
+    stdMetIdx = find(strcmpi(model.ec.enzymes, 'standard'));
+    oldStandardProt = false(numel(oldStandardEnz), 1);
+    if ~isempty(stdMetIdx)
+        oldStandardProt = full(model.ec.rxnEnzMat(oldStandardEnz,stdMetIdx(1))) ~= 0;
+    end
+    % If annotated with real enzyme => set kcat to zero
+    model.ec.kcat(oldStandardEnz(~oldStandardProt))        = 0;
+    model.ec.source(oldStandardEnz(~oldStandardProt))      = {''};
+    % If annotated with standard protein => remove entry
+    model.ec.rxns(oldStandardEnz(oldStandardProt))        = [];
+    model.ec.kcat(oldStandardEnz(oldStandardProt))        = [];
+    model.ec.source(oldStandardEnz(oldStandardProt))      = [];
+    model.ec.notes(oldStandardEnz(oldStandardProt))       = [];
+    model.ec.eccodes(oldStandardEnz(oldStandardProt))     = [];
+    model.ec.rxnEnzMat(oldStandardEnz(oldStandardProt),:) = [];
+end
+
 % An standard MW is defined for all the rxns which does not have a GPR
 % rule defined. This is based in all the proteins reported for the specific
 % organism in uniprot
@@ -178,14 +205,30 @@ rxnsMissingGPR = find(cellfun(@isempty, model.grRules));
 
 % Find reactions with GPR but without model.ec entry (for instance due to
 % no protein matching)
-rxnsMissingEnzyme = find(~cellfun(@isempty, model.grRules));
+rxnsWithGPR = find(~cellfun(@isempty, model.grRules));
 if model.ec.geckoLight
     ecRxnsList = unique(extractAfter(model.ec.rxns,4));
 else
     ecRxnsList = model.ec.rxns;
 end
-rxnsMissingEnzyme = find(and(~ismember(model.rxns(rxnsMissingEnzyme),ecRxnsList), ~contains(model.rxns(rxnsMissingEnzyme),'usage_prot_')));
-rxnsMissingGPR = [rxnsMissingGPR;rxnsMissingEnzyme];
+rxnsMissingEnzyme = rxnsWithGPR(~ismember(model.rxns(rxnsWithGPR),ecRxnsList) & ...
+    ~contains(model.rxns(rxnsWithGPR),'usage_prot_'));
+
+% A reaction whose genes are all missing from uniprot.tsv and kegg.tsv keeps a
+% row in model.ec without an enzyme (makeEcModel reports those genes in
+% noUniprot). Such a row carries no protein cost, so the reaction counts as one
+% without an enzyme: it gets the standard pseudoenzyme, and its rows without an
+% enzyme are removed below.
+if model.ec.geckoLight
+    ecRxnNames = extractAfter(model.ec.rxns,4);
+else
+    ecRxnNames = model.ec.rxns;
+end
+[~, ecRxnIdx] = ismember(ecRxnNames, model.rxns);
+rowNoEnzyme = full(sum(model.ec.rxnEnzMat ~= 0, 2)) == 0 & ecRxnIdx > 0;
+rxnsNoEnzyme = setdiff(unique(ecRxnIdx(rowNoEnzyme)), unique(ecRxnIdx(~rowNoEnzyme)));
+
+rxnsMissingGPR = unique([rxnsMissingGPR;rxnsMissingEnzyme;rxnsNoEnzyme(:)],'stable');
 
 % Get custom list of reaction IDs to ignore, if existing. First column
 % contains reaction IDs, second column contains reaction names for
@@ -208,6 +251,18 @@ slimeRxns = contains(lower(model.rxnNames),'slime rxn');
 rxnsToIgnore = [customRxns; exchangeRxns; find(transportRxns); ...
                 find(spontaneousRxns); find(pseudoRxns); find(slimeRxns)];
 rxnsMissingGPR(ismember(rxnsMissingGPR, rxnsToIgnore)) = [];
+
+% Remove the rows without an enzyme of the reactions that get the standard
+% pseudoenzyme, so that each of them has one row
+dropRow = rowNoEnzyme & ismember(ecRxnIdx, rxnsMissingGPR);
+if any(dropRow)
+    model.ec.rxns(dropRow)        = [];
+    model.ec.kcat(dropRow)        = [];
+    model.ec.source(dropRow)      = [];
+    model.ec.notes(dropRow)       = [];
+    model.ec.eccodes(dropRow)     = [];
+    model.ec.rxnEnzMat(dropRow,:) = [];
+end
 
 % Only add if getStandardKcat was not run earlier
 if ~any(strcmp(model.mets,'prot_standard')) && ~any(strcmp(model.ec.enzymes,'standard'))
@@ -262,25 +317,6 @@ if ~any(strcmp(model.mets,'prot_standard')) && ~any(strcmp(model.ec.enzymes,'sta
 end
 stdMetIdx = find(strcmpi(model.ec.enzymes, 'standard'));
 
-% Remove previous standard kcat assignment
-% A row with a tuning status was changed on purpose and is kept.
-oldSource = parseKcatSource(model.ec.source);
-oldStandardEnz = find(strcmp({oldSource.origin}, 'standard') & cellfun(@isempty, {oldSource.tuned}));
-oldStandardEnz = oldStandardEnz(:);
-if ~isempty(oldStandardEnz)
-    oldStandardProt = logical(model.ec.rxnEnzMat(oldStandardEnz,stdMetIdx));
-    % If annotated with real enzyme => set kcat to zero
-    model.ec.kcat(oldStandardEnz(~oldStandardProt))        = 0;
-    model.ec.source(oldStandardEnz(~oldStandardProt))      = {''};
-    % If annotated with standard protein => remove entry
-    model.ec.rxns(oldStandardEnz(oldStandardProt))        = [];
-    model.ec.kcat(oldStandardEnz(oldStandardProt))        = [];
-    model.ec.source(oldStandardEnz(oldStandardProt))      = [];
-    model.ec.notes(oldStandardEnz(oldStandardProt))       = [];
-    model.ec.eccodes(oldStandardEnz(oldStandardProt))     = [];
-    model.ec.rxnEnzMat(oldStandardEnz(oldStandardProt),:) = [];
-end
-
 numRxns = length(model.ec.rxns);
 for i = 1:numel(rxnsMissingGPR)
     rxnIdx = rxnsMissingGPR(i);
@@ -321,7 +357,11 @@ end
 rxnsMissingGPR = model.rxns(rxnsMissingGPR);
 
 if fillZeroKcat
-    zeroKcat = model.ec.kcat == 0 | isnan(model.ec.kcat);
+    % A row without an enzyme takes no constraint from a kcat, so it keeps its
+    % kcat and its source. Such a row is left for a reaction that the filters
+    % above keep out of the standard pseudoenzyme, such as a spontaneous one.
+    hasEnzyme = full(sum(model.ec.rxnEnzMat ~= 0, 2)) > 0;
+    zeroKcat = (model.ec.kcat == 0 | isnan(model.ec.kcat)) & hasEnzyme;
     model.ec.kcat(zeroKcat)     = standardKcat;
     model.ec.source(zeroKcat)   = {formatKcatSource('standard')};
     rxnsNoKcat = model.ec.rxns(zeroKcat);

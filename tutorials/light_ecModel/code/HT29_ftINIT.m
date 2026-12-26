@@ -7,7 +7,7 @@
 
 % Have the Human-GEM repo at release 1.15.0, and added to the MATLAB path.
 humanGEMroot = HumanGEMInstaller.getHumanGEMMainPath;
-load(fullfile(humanGEMroot,'model','Human-GEM.mat');
+load(fullfile(humanGEMroot,'model','Human-GEM.mat'));
 m = ihuman;
 m.grRules = simplifyGrRules(m.grRules, true);
 
