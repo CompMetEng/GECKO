@@ -128,9 +128,9 @@ function testKcatsFromBrendaAndDLKcat_tc0074(testCase)
 end
 
 function testKcatsFromOKPStored_tc0075(testCase)
-    % Stored OKP results: a method's own result of its current job, or a
-    % result stored outside kcatsFromOKP when its predictions
-    % are of the requested method.
+    % Results stored by the betas of GECKO 4: a method's own result of its
+    % current job, or the shared result when its predictions are of the
+    % requested method.
     [full, ~, adapter] = buildKcatModels();
     full.metSmiles = repmat({''}, numel(full.mets), 1);
     full.metSmiles(strcmp(full.mets, 'm1c')) = {'C(C1C)O'};
@@ -148,7 +148,7 @@ function testKcatsFromOKPStored_tc0075(testCase)
     verifyEqual(testCase, meta.data, 'OKP job abc123')
     verifyEqual(testCase, numel(records.kcat), sum(list.kcats > 0))
     verifyEqual(testCase, unique(records.source), {'OKP-CataPro'})
-    verifyTrue(testCase, isfile(fullfile(data, 'OKP_output_catapro.csv')))
+    verifyEmpty(testCase, dir(fullfile(data, 'OKP*')))  % the source file is the only copy
 
     % The shared job file names UniKP, but the shared result holds CataPro
     % predictions (fetched after UniKP was submitted): refused.
@@ -197,9 +197,23 @@ function testOkpFileRecordsTheModelOfItsJob_tc1040(testCase)
     job = {'jobId: job1', 'method: KinForm-H', ...
         ['inputs: ' jsonencode(kcatSourceInputs(full, {'enzymes', 'sequences', 'smiles'}))]};
     writeLines(jobFile, job);
+    writeLines(fullfile(project, 'data', 'OKP.csv'), {'input'});
+    % Without save the job is kept, so that its result can be fetched again.
+    fetched = kcatsFromOKP(full, 'method', 'KinForm-H', 'save', false, 'modelAdapter', adapter);
+    verifyTrue(testCase, isfile(jobFile))
     report = updateKcatSources(full, 'modelAdapter', adapter);
     row = strcmp(report.source, 'okp_kinform_h');
     verifyEqual(testCase, report.status{row}, 'gathered')
+    % The source file replaces the job and its input. The next call reads the
+    % file: without a job, a request would need a new one.
+    verifyEmpty(testCase, dir(fullfile(project, 'data', 'OKP*')))
+    for args = {{}, {'useStored', true}, {'save', false}}
+        [list, done] = kcatsFromOKP(full, 'method', 'KinForm-H', args{1}{:}, 'modelAdapter', adapter);
+        verifyTrue(testCase, done)
+        for field = {'source', 'rxns', 'kcats', 'substrates', 'kcatSource', 'similarity'}
+            verifyEqual(testCase, list.(field{1}), fetched.(field{1}))
+        end
+    end
     report = updateKcatSources(full, 'dryRun', true, 'modelAdapter', adapter);
     verifyEqual(testCase, report.status{row}, 'current')
     changed = full;
@@ -209,13 +223,48 @@ function testOkpFileRecordsTheModelOfItsJob_tc1040(testCase)
         verifyEqual(testCase, report.status{row}, 'outdated')
         verifySubstring(testCase, report.note{row}, 'sequences of the model differ from those of the OKP job')
     end
-    verifySubstring(testCase, fileread(jobFile), 'inputs: {')
+    verifySubstring(testCase, evalc(['kcatsFromOKP(changed, ''method'', ''KinForm-H'', ' ...
+        '''modelAdapter'', adapter);']), 'differ from those of the OKP job')
+    verifyError(testCase, @() kcatsFromOKP(changed, 'method', 'KinForm-H', 'ecRxns', 1, ...
+        'modelAdapter', adapter), 'kcatsFromOKP:ecRxns')
 
     writeLines(jobFile, job(1:2));
     kcatsFromOKP(changed, 'method', 'KinForm-H', 'modelAdapter', adapter);
     report = updateKcatSources(changed, 'dryRun', true, 'modelAdapter', adapter);
     verifyEqual(testCase, report.status{row}, 'current')
     verifySubstring(testCase, report.note{row}, 'a new job')
+end
+
+function testSourceFileOfAnotherOriginIsNoOkpResult_tc1079(testCase)
+    % dlkcat.tsv of a local DLKcat run, and the file of another OKP method,
+    % are not the result of a job for the method: a job is submitted, which
+    % stops here at the missing API key.
+    oldEnv = getenv('OKP_API_KEY');
+    cleanupEnv = onCleanup(@() setenv('OKP_API_KEY', oldEnv));
+    setenv('OKP_API_KEY', '');
+    [full, ~, adapter] = buildKcatModels();
+    full.metSmiles = repmat({''}, numel(full.mets), 1);
+    full.metSmiles(strcmp(full.mets, 'm1c')) = {'C(C1C)O'};
+    project = tempname;
+    copyfile(fullfile(adapter.params.path, 'data'), fullfile(project, 'data'));
+    adapter.params.path = project;
+    list = fuzzyKcatMatching(full, [], adapter);
+    saveKcatSource(full, list, 'dlkcat', 'modelAdapter', adapter, 'generator', 'kcatsFromDLKcat');
+    saveKcatSource(full, list, 'mine', 'modelAdapter', adapter, 'generator', 'kcatsFromOKP', ...
+        'parameters', struct('method', 'UniKP'), 'data', 'OKP job a');
+    for args = {{'DLKcat', 'dlkcat'}, {'CataPro', 'mine'}}
+        verifyError(testCase, @() kcatsFromOKP(full, 'method', args{1}{1}, 'saveAs', args{1}{2}, ...
+            'useStored', true, 'modelAdapter', adapter), 'kcatsFromOKP:noStored')
+        input = fullfile(project, 'data', 'OKP.csv');
+        try
+            kcatsFromOKP(full, 'method', args{1}{1}, 'saveAs', args{1}{2}, 'modelAdapter', adapter);
+        catch
+        end
+        verifyTrue(testCase, isfile(input))
+        delete(input)
+    end
+    [~, done] = kcatsFromOKP(full, 'method', 'UniKP', 'saveAs', 'mine', 'modelAdapter', adapter);
+    verifyTrue(testCase, done)
 end
 
 function testGuardsNumbersAndJson_tc0078(testCase)
